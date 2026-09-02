@@ -7,7 +7,7 @@ import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 const config = defineConfig({
-  base: "/matyifkbt/immich-grid",
+  base: "/immich-grid",
   resolve: { tsconfigPaths: true },
   plugins: [
     devtools(),
