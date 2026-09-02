@@ -15,7 +15,10 @@ const config = defineConfig({
     tailwindcss(),
     tanstackStart({
       spa: {
-        enabled: true
+        enabled: true,
+        prerender: {
+          outputPath: "/index.html"
+        }
       }
     }),
     viteReact(),
