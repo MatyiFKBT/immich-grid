@@ -1,10 +1,17 @@
-export const GRID_COLUMNS = 3
+export const CANVAS_WIDTH = 1200
+export const CANVAS_HEIGHT = 800
+export const MIN_ITEM_WIDTH = 80
+export const MIN_ITEM_HEIGHT = 60
 
-export type GridCell = string | null
-
-export type GridRow = {
+export type CanvasItem = {
   id: string
-  cells: [GridCell, GridCell, GridCell]
+  assetId: string
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation: number
+  zIndex: number
   selected: boolean
 }
 
@@ -17,119 +24,121 @@ export type WorkspaceAsset = {
 }
 
 export type WorkspaceState = {
-  version: 1
+  version: 2
   serverUrl: string
-  rows: GridRow[]
+  items: CanvasItem[]
   assets: Record<string, WorkspaceAsset>
 }
 
-function createRow(): GridRow {
-  return { id: crypto.randomUUID(), cells: [null, null, null], selected: false }
-}
+export type CanvasItemPatch = Partial<
+  Pick<
+    CanvasItem,
+    'x' | 'y' | 'width' | 'height' | 'rotation' | 'zIndex' | 'selected'
+  >
+>
 
-function cloneRows(rows: GridRow[]): GridRow[] {
-  return rows.map((row) => ({
-    ...row,
-    cells: [...row.cells] as GridRow['cells'],
-  }))
-}
-
-function isColumn(value: number): value is 0 | 1 | 2 {
-  return Number.isInteger(value) && value >= 0 && value < GRID_COLUMNS
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(Math.max(value, minimum), maximum)
 }
 
 function hasAsset(state: WorkspaceState, assetId: string): boolean {
-  return state.rows.some((row) => row.cells.includes(assetId))
+  return state.items.some((item) => item.assetId === assetId)
+}
+
+function nextZIndex(items: CanvasItem[]): number {
+  return items.reduce((maximum, item) => Math.max(maximum, item.zIndex), 0) + 1
+}
+
+function normalizeItem(item: CanvasItem): CanvasItem {
+  const width = clamp(item.width, MIN_ITEM_WIDTH, CANVAS_WIDTH)
+  const height = clamp(item.height, MIN_ITEM_HEIGHT, CANVAS_HEIGHT)
+  return {
+    ...item,
+    x: clamp(item.x, 0, CANVAS_WIDTH - width),
+    y: clamp(item.y, 0, CANVAS_HEIGHT - height),
+    width,
+    height,
+    rotation: Number.isFinite(item.rotation) ? item.rotation : 0,
+  }
 }
 
 export function createInitialWorkspace(serverUrl = ''): WorkspaceState {
-  return {
-    version: 1,
-    serverUrl,
-    rows: [createRow(), createRow(), createRow()],
-    assets: {},
-  }
+  return { version: 2, serverUrl, items: [], assets: {} }
 }
 
-export function addRowAtTop(state: WorkspaceState): WorkspaceState {
-  return { ...state, rows: [createRow(), ...cloneRows(state.rows)] }
-}
-
-export function addAssetToFirstEmptyCell(
+export function addAssetToCanvas(
   state: WorkspaceState,
   asset: WorkspaceAsset,
-): { state: WorkspaceState; placed: boolean } {
-  if (hasAsset(state, asset.id)) return { state, placed: false }
+  position?: { x: number; y: number },
+): { state: WorkspaceState; placed: boolean; itemId: string | null } {
+  if (hasAsset(state, asset.id)) return { state, placed: false, itemId: null }
 
-  for (let rowIndex = 0; rowIndex < state.rows.length; rowIndex += 1) {
-    const column = state.rows[rowIndex].cells.findIndex((cell) => cell === null)
-    if (column >= 0) {
-      const rows = cloneRows(state.rows)
-      rows[rowIndex].cells[column as 0 | 1 | 2] = asset.id
-      return {
-        state: {
-          ...state,
-          rows,
-          assets: { ...state.assets, [asset.id]: { ...asset, type: 'IMAGE' } },
-        },
-        placed: true,
-      }
-    }
+  const offset = (state.items.length % 6) * 24
+  const width = 220
+  const height = 180
+  const item = normalizeItem({
+    id: crypto.randomUUID(),
+    assetId: asset.id,
+    x: position?.x ?? 40 + offset,
+    y: position?.y ?? 40 + offset,
+    width,
+    height,
+    rotation: 0,
+    zIndex: nextZIndex(state.items),
+    selected: false,
+  })
+  return {
+    state: {
+      ...state,
+      items: [...state.items, item],
+      assets: { ...state.assets, [asset.id]: { ...asset, type: 'IMAGE' } },
+    },
+    placed: true,
+    itemId: item.id,
   }
-
-  return { state, placed: false }
 }
 
-export function moveAsset(
+export function updateCanvasItem(
   state: WorkspaceState,
-  from: { rowId: string; column: number },
-  to: { rowId: string; column: number },
+  itemId: string,
+  patch: CanvasItemPatch,
 ): WorkspaceState {
-  if (!isColumn(from.column) || !isColumn(to.column)) return state
+  const itemIndex = state.items.findIndex((item) => item.id === itemId)
+  if (itemIndex < 0) return state
 
-  const fromRowIndex = state.rows.findIndex((row) => row.id === from.rowId)
-  const toRowIndex = state.rows.findIndex((row) => row.id === to.rowId)
-  if (fromRowIndex < 0 || toRowIndex < 0) return state
-  if (from.rowId === to.rowId && from.column === to.column) return state
-
-  const rows = cloneRows(state.rows)
-  const sourceCell = rows[fromRowIndex].cells[from.column]
-  if (sourceCell === null) return state
-
-  const targetCell = rows[toRowIndex].cells[to.column]
-  rows[fromRowIndex].cells[from.column] = targetCell
-  rows[toRowIndex].cells[to.column] = sourceCell
-  return { ...state, rows }
+  const items = [...state.items]
+  items[itemIndex] = normalizeItem({ ...items[itemIndex], ...patch })
+  return { ...state, items }
 }
 
-export function removeAsset(
+export function bringCanvasItemToFront(
   state: WorkspaceState,
-  rowId: string,
-  column: number,
+  itemId: string,
 ): WorkspaceState {
-  if (!isColumn(column)) return state
-  const rowIndex = state.rows.findIndex((row) => row.id === rowId)
-  if (rowIndex < 0 || state.rows[rowIndex].cells[column] === null) return state
+  const itemIndex = state.items.findIndex((item) => item.id === itemId)
+  if (itemIndex < 0) return state
+  return updateCanvasItem(state, itemId, { zIndex: nextZIndex(state.items) })
+}
 
-  const assetId = state.rows[rowIndex].cells[column]
-  const rows = cloneRows(state.rows)
-  rows[rowIndex].cells[column] = null
+export function removeCanvasItem(
+  state: WorkspaceState,
+  itemId: string,
+): WorkspaceState {
+  const item = state.items.find((candidate) => candidate.id === itemId)
+  if (!item) return state
+
+  const items = state.items.filter((candidate) => candidate.id !== itemId)
   const assets = { ...state.assets }
-  if (assetId && !rows.some((row) => row.cells.includes(assetId))) {
-    delete assets[assetId]
+  if (!items.some((candidate) => candidate.assetId === item.assetId)) {
+    delete assets[item.assetId]
   }
-  return { ...state, rows, assets }
+  return { ...state, items, assets }
 }
 
-export function toggleRowSelection(
+export function toggleItemSelection(
   state: WorkspaceState,
-  rowId: string,
+  itemId: string,
   selected: boolean,
 ): WorkspaceState {
-  const rowIndex = state.rows.findIndex((row) => row.id === rowId)
-  if (rowIndex < 0 || state.rows[rowIndex].selected === selected) return state
-
-  const rows = cloneRows(state.rows)
-  rows[rowIndex] = { ...rows[rowIndex], selected }
-  return { ...state, rows }
+  return updateCanvasItem(state, itemId, { selected })
 }

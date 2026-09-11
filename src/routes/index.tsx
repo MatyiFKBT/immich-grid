@@ -12,7 +12,7 @@ import type { ChangeEvent } from 'react'
 import { AssetBrowser } from '../components/asset-browser'
 import { ConnectionForm } from '../components/connection-form'
 import { GridCanvas } from '../components/grid-canvas'
-import type { CanvasDrag } from '../components/grid-canvas'
+import type { CanvasPoint } from '../components/grid-canvas'
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
@@ -25,14 +25,18 @@ import {
 } from '../components/ui/card'
 import { Separator } from '../components/ui/separator'
 import {
-  addAssetToFirstEmptyCell,
-  addRowAtTop,
+  addAssetToCanvas,
+  bringCanvasItemToFront,
   createInitialWorkspace,
-  moveAsset,
-  removeAsset,
-  toggleRowSelection,
+  removeCanvasItem,
+  toggleItemSelection,
+  updateCanvasItem,
 } from '../lib/grid-state'
-import type { WorkspaceAsset, WorkspaceState } from '../lib/grid-state'
+import type {
+  CanvasItem,
+  WorkspaceAsset,
+  WorkspaceState,
+} from '../lib/grid-state'
 import {
   describeImmichError,
   fetchAssetBlob,
@@ -40,7 +44,7 @@ import {
   searchImages,
 } from '../lib/immich'
 import type { ImmichAsset, ImmichConnection } from '../lib/immich'
-import { downloadSelectedRows } from '../lib/download'
+import { downloadSelectedItems } from '../lib/download'
 import {
   clearCredentials,
   loadLocalState,
@@ -78,11 +82,9 @@ function ImmichGridApp() {
   const [connectionBusy, setConnectionBusy] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [hydrated, setHydrated] = useState(false)
-  const [drag, setDrag] = useState<CanvasDrag | null>(null)
-  const [dragOver, setDragOver] = useState<{
-    rowId: string
-    column: number
-  } | null>(null)
+  const [externalDragAssetId, setExternalDragAssetId] = useState<string | null>(
+    null,
+  )
   const [thumbnailUrls, setThumbnailUrls] = useState<Record<string, string>>({})
   const [downloadBusy, setDownloadBusy] = useState(false)
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
@@ -227,13 +229,13 @@ function ImmichGridApp() {
   }, [])
 
   useEffect(() => {
+    if (!externalDragAssetId) return
     function cancelOutsideDrop() {
-      setDrag(null)
-      setDragOver(null)
+      setExternalDragAssetId(null)
     }
     window.addEventListener('pointerup', cancelOutsideDrop)
     return () => window.removeEventListener('pointerup', cancelOutsideDrop)
-  }, [])
+  }, [externalDragAssetId])
 
   async function connect(serverUrlInput: string, apiTokenInput: string) {
     let serverUrl: string
@@ -300,69 +302,49 @@ function ImmichGridApp() {
     }
   }
 
-  function focusAssetCell(assetId: string) {
-    window.setTimeout(() => {
-      document
-        .querySelector<HTMLElement>(
-          `[data-cell-asset="${CSS.escape(assetId)}"]`,
-        )
-        ?.focus()
-    }, 0)
-  }
+  function addAssetAtPosition(assetId: string, position?: CanvasPoint) {
+    const catalogAsset = catalogById.get(assetId)
+    const asset = catalogAsset
+      ? toWorkspaceAsset(catalogAsset)
+      : assetId in workspace.assets
+        ? workspace.assets[assetId]
+        : null
+    if (asset === null) return
 
-  function addAsset(asset: ImmichAsset) {
-    const result = addAssetToFirstEmptyCell(workspace, toWorkspaceAsset(asset))
+    const result = addAssetToCanvas(workspace, asset, position)
     if (!result.placed) {
       setNotice({
         variant: 'destructive',
         title: 'Image not added',
-        message: workspace.rows.every((row) =>
-          row.cells.every((cell) => cell !== null),
-        )
-          ? 'The canvas is full.'
-          : 'This image is already placed on the canvas.',
+        message: 'This image is already on the canvas.',
       })
       return
     }
     setWorkspace(result.state)
-    focusAssetCell(asset.id)
+  }
+
+  function addAsset(asset: ImmichAsset) {
+    addAssetAtPosition(asset.id)
   }
 
   function startBrowserDrag(asset: ImmichAsset) {
-    setDrag({ assetId: asset.id, source: null })
+    setExternalDragAssetId(asset.id)
   }
 
-  function dropOnCanvas(target: { rowId: string; column: number }) {
-    if (!drag) return
-    if (drag.source) {
-      setWorkspace((current) => moveAsset(current, drag.source!, target))
-    } else {
-      const asset = catalogById.get(drag.assetId)
-      const targetRow = workspace.rows.find((row) => row.id === target.rowId)
-      if (!asset || !targetRow || targetRow.cells[target.column] !== null) {
-        setDrag(null)
-        setDragOver(null)
-        return
-      }
-      const added = addAssetToFirstEmptyCell(workspace, toWorkspaceAsset(asset))
-      if (added.placed) {
-        const origin = added.state.rows.find((row) =>
-          row.cells.includes(asset.id),
-        )
-        const originColumn = origin?.cells.indexOf(asset.id) ?? -1
-        if (origin && originColumn >= 0) {
-          setWorkspace(
-            moveAsset(
-              added.state,
-              { rowId: origin.id, column: originColumn },
-              target,
-            ),
-          )
-        }
-      }
-    }
-    setDrag(null)
-    setDragOver(null)
+  function updateItem(itemId: string, patch: Partial<CanvasItem>) {
+    setWorkspace((current) => updateCanvasItem(current, itemId, patch))
+  }
+
+  function removeItem(itemId: string) {
+    setWorkspace((current) => removeCanvasItem(current, itemId))
+  }
+
+  function toggleItem(itemId: string, selected: boolean) {
+    setWorkspace((current) => toggleItemSelection(current, itemId, selected))
+  }
+
+  function bringItemToFront(itemId: string) {
+    setWorkspace((current) => bringCanvasItemToFront(current, itemId))
   }
 
   function exportWorkspace() {
@@ -433,13 +415,10 @@ function ImmichGridApp() {
     setDownloadBusy(true)
     setDownloadStatus(null)
     try {
-      const result = await downloadSelectedRows(workspace, connection)
+      const result = await downloadSelectedItems(workspace, connection)
       const failureSummary = result.failed.length
         ? ` ${result.failed.length} failed: ${result.failed
-            .map(
-              (failure) =>
-                `row ${workspace.rows.findIndex((row) => row.id === failure.rowId) + 1}, col ${failure.column + 1}: ${failure.message}`,
-            )
+            .map((failure) => `${failure.itemId}: ${failure.message}`)
             .join('; ')}`
         : ''
       setDownloadStatus(
@@ -450,13 +429,9 @@ function ImmichGridApp() {
     }
   }
 
-  const selectedRows = workspace.rows.filter((row) => row.selected)
-  const occupiedSelectedCells = selectedRows.reduce(
-    (count, row) => count + row.cells.filter((cell) => cell !== null).length,
-    0,
-  )
+  const selectedItems = workspace.items.filter((item) => item.selected)
   const canDownload =
-    Boolean(connection?.apiToken) && occupiedSelectedCells > 0 && !downloadBusy
+    Boolean(connection?.apiToken) && selectedItems.length > 0 && !downloadBusy
 
   return (
     <main className="page-wrap py-6 sm:py-10">
@@ -468,8 +443,8 @@ function ImmichGridApp() {
               Immich Grid
             </h1>
             <p className="mt-3 max-w-2xl text-sm text-[var(--sea-ink-soft)] sm:text-base">
-              Build a three-column image grid from your library. Layouts stay in
-              this browser; API tokens never enter exports.
+              Arrange images on one responsive canvas. API tokens never enter
+              exports.
             </p>
           </div>
           {connection && (
@@ -560,24 +535,19 @@ function ImmichGridApp() {
           <GridCanvas
             workspace={workspace}
             thumbnailUrls={thumbnailUrls}
-            drag={drag}
-            dragOver={dragOver}
-            onAddRow={() => setWorkspace((current) => addRowAtTop(current))}
-            onToggleRow={(rowId, selected) =>
-              setWorkspace((current) =>
-                toggleRowSelection(current, rowId, selected),
-              )
-            }
-            onRemove={(rowId, column) =>
-              setWorkspace((current) => removeAsset(current, rowId, column))
-            }
-            onStartDrag={setDrag}
-            onDragOver={setDragOver}
-            onDrop={dropOnCanvas}
-            onCancelDrag={() => {
-              setDrag(null)
-              setDragOver(null)
+            externalDragAssetId={externalDragAssetId}
+            onAddAsset={(assetId, position) => {
+              addAssetAtPosition(assetId, {
+                x: position.x - 110,
+                y: position.y - 90,
+              })
+              setExternalDragAssetId(null)
             }}
+            onUpdateItem={updateItem}
+            onRemoveItem={removeItem}
+            onToggleItem={toggleItem}
+            onBringToFront={bringItemToFront}
+            onCancelExternalDrag={() => setExternalDragAssetId(null)}
           />
         </div>
 
@@ -586,9 +556,8 @@ function ImmichGridApp() {
           <CardHeader>
             <CardTitle>Workspace actions</CardTitle>
             <CardDescription>
-              {selectedRows.length} row{selectedRows.length === 1 ? '' : 's'}{' '}
-              selected · {occupiedSelectedCells} occupied cell
-              {occupiedSelectedCells === 1 ? '' : 's'}
+              {selectedItems.length} image
+              {selectedItems.length === 1 ? '' : 's'} selected for download
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">

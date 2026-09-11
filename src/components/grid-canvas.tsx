@@ -1,238 +1,359 @@
-import { ArrowUp, GripVertical, Trash2 } from 'lucide-react'
-import type { GridRow, WorkspaceState } from '../lib/grid-state'
+import { RotateCw, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type {
+  CSSProperties,
+  DragEvent as ReactDragEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
+import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../lib/grid-state'
+import type { CanvasItem, WorkspaceState } from '../lib/grid-state'
 import { Button } from './ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Checkbox } from './ui/checkbox'
-import { Separator } from './ui/separator'
 
-export type CanvasDrag = {
-  assetId: string
-  source: { rowId: string; column: number } | null
-}
+export type CanvasPoint = { x: number; y: number }
 
 export type GridCanvasProps = {
   workspace: WorkspaceState
   thumbnailUrls: Record<string, string>
-  drag: CanvasDrag | null
-  dragOver: { rowId: string; column: number } | null
-  onAddRow: () => void
-  onToggleRow: (rowId: string, selected: boolean) => void
-  onRemove: (rowId: string, column: number) => void
-  onStartDrag: (drag: CanvasDrag) => void
-  onDragOver: (target: { rowId: string; column: number } | null) => void
-  onDrop: (target: { rowId: string; column: number }) => void
-  onCancelDrag: () => void
+  externalDragAssetId: string | null
+  onAddAsset: (assetId: string, position: CanvasPoint) => void
+  onUpdateItem: (itemId: string, patch: Partial<CanvasItem>) => void
+  onRemoveItem: (itemId: string) => void
+  onToggleItem: (itemId: string, selected: boolean) => void
+  onBringToFront: (itemId: string) => void
+  onCancelExternalDrag: () => void
 }
+
+type Interaction = {
+  kind: 'move' | 'resize' | 'rotate'
+  handle?: ResizeHandle
+  item: CanvasItem
+  startPoint: CanvasPoint
+  startAngle: number
+}
+
+type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se'
 
 export function GridCanvas({
   workspace,
   thumbnailUrls,
-  drag,
-  dragOver,
-  onAddRow,
-  onToggleRow,
-  onRemove,
-  onStartDrag,
-  onDragOver,
-  onDrop,
-  onCancelDrag,
+  externalDragAssetId,
+  onAddAsset,
+  onUpdateItem,
+  onRemoveItem,
+  onToggleItem,
+  onBringToFront,
+  onCancelExternalDrag,
 }: GridCanvasProps) {
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const [interaction, setInteraction] = useState<Interaction | null>(null)
+  const [dropPoint, setDropPoint] = useState<CanvasPoint | null>(null)
+  function pointFromClient(clientX: number, clientY: number): CanvasPoint {
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return { x: 0, y: 0 }
+    return {
+      x: ((clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+    }
+  }
+
+  function pointFromEvent(event: ReactPointerEvent): CanvasPoint {
+    return pointFromClient(event.clientX, event.clientY)
+  }
+
+  function startMove(event: ReactPointerEvent, item: CanvasItem) {
+    event.preventDefault()
+    event.stopPropagation()
+    onToggleItem(item.id, true)
+    onBringToFront(item.id)
+    setInteraction({
+      kind: 'move',
+      item,
+      startPoint: pointFromEvent(event),
+      startAngle: 0,
+    })
+  }
+
+  function startResize(
+    event: ReactPointerEvent,
+    item: CanvasItem,
+    handle: ResizeHandle,
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+    onToggleItem(item.id, true)
+    onBringToFront(item.id)
+    setInteraction({
+      kind: 'resize',
+      handle,
+      item,
+      startPoint: pointFromEvent(event),
+      startAngle: 0,
+    })
+  }
+
+  function startRotate(event: ReactPointerEvent, item: CanvasItem) {
+    event.preventDefault()
+    event.stopPropagation()
+    const point = pointFromEvent(event)
+    const center = {
+      x: item.x + item.width / 2,
+      y: item.y + item.height / 2,
+    }
+    setInteraction({
+      kind: 'rotate',
+      item,
+      startPoint: point,
+      startAngle: Math.atan2(point.y - center.y, point.x - center.x),
+    })
+  }
+
+  useEffect(() => {
+    if (!interaction) return
+    const activeInteraction: Interaction = interaction
+
+    function move(event: PointerEvent) {
+      const point = pointFromClient(event.clientX, event.clientY)
+      const deltaX = point.x - activeInteraction.startPoint.x
+      const deltaY = point.y - activeInteraction.startPoint.y
+      const item = activeInteraction.item
+
+      if (activeInteraction.kind === 'move') {
+        onUpdateItem(item.id, { x: item.x + deltaX, y: item.y + deltaY })
+      } else if (activeInteraction.kind === 'rotate') {
+        const center = {
+          x: item.x + item.width / 2,
+          y: item.y + item.height / 2,
+        }
+        const angle = Math.atan2(point.y - center.y, point.x - center.x)
+        onUpdateItem(item.id, {
+          rotation:
+            item.rotation +
+            ((angle - activeInteraction.startAngle) * 180) / Math.PI,
+        })
+      } else if (activeInteraction.handle) {
+        const patch = resizePatch(
+          item,
+          activeInteraction.handle,
+          deltaX,
+          deltaY,
+        )
+        onUpdateItem(item.id, patch)
+      }
+    }
+
+    function finish() {
+      setInteraction(null)
+    }
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish, { once: true })
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+    }
+  }, [interaction, onUpdateItem])
+
+  function updateDropPoint(event: ReactPointerEvent | ReactDragEvent) {
+    if (!externalDragAssetId) return
+    event.preventDefault()
+    const point = pointFromClient(event.clientX, event.clientY)
+    setDropPoint(point)
+  }
+
+  function dropExternal(event: ReactPointerEvent | ReactDragEvent) {
+    if (!externalDragAssetId) return
+    event.preventDefault()
+    const point = pointFromClient(event.clientX, event.clientY)
+    onAddAsset(externalDragAssetId, point)
+    setDropPoint(null)
+    onCancelExternalDrag()
+  }
+
+  const selectedCount = workspace.items.filter((item) => item.selected).length
+
   return (
     <Card className="island-shell border-0 bg-transparent shadow-none">
       <CardHeader className="gap-3 px-0 pt-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="island-kicker">Canvas</p>
-            <CardTitle className="mt-1 text-xl">Three-column grid</CardTitle>
+            <CardTitle className="mt-1 text-xl">Freeform image board</CardTitle>
           </div>
-          <Button type="button" variant="outline" onClick={onAddRow}>
-            <ArrowUp aria-hidden="true" />
-            Add row to top
-          </Button>
+          <p className="text-sm text-muted-foreground">
+            {selectedCount} selected · {workspace.items.length} image
+            {workspace.items.length === 1 ? '' : 's'}
+          </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          Drag images between cells to move or swap them. Select rows for
-          original downloads.
+          Drag to move. Use the corner handles to resize and the top handle to
+          rotate. The canvas is {CANVAS_WIDTH} × {CANVAS_HEIGHT} logical pixels
+          and scales with the window.
         </p>
       </CardHeader>
-      <CardContent
-        className="grid gap-3 px-0 pb-0"
-        onPointerLeave={() => onDragOver(null)}
-      >
-        {workspace.rows.map((row, rowIndex) => (
-          <GridRowView
-            key={row.id}
-            row={row}
-            rowIndex={rowIndex}
-            workspace={workspace}
-            thumbnailUrls={thumbnailUrls}
-            drag={drag}
-            dragOver={dragOver}
-            onToggle={onToggleRow}
-            onRemove={onRemove}
-            onStartDrag={onStartDrag}
-            onDragOver={onDragOver}
-            onDrop={onDrop}
-            onCancelDrag={onCancelDrag}
-          />
-        ))}
+      <CardContent className="px-0 pb-0">
+        <div
+          ref={canvasRef}
+          className={`freeform-canvas ${externalDragAssetId ? 'is-external-drag' : ''}`}
+          style={{ aspectRatio: `${CANVAS_WIDTH} / ${CANVAS_HEIGHT}` }}
+          onPointerMove={updateDropPoint}
+          onPointerUp={dropExternal}
+          onPointerLeave={() => setDropPoint(null)}
+          onDragOver={updateDropPoint}
+          onDrop={dropExternal}
+        >
+          {workspace.items.map((item) => (
+            <CanvasItemView
+              key={item.id}
+              item={item}
+              asset={workspace.assets[item.assetId]}
+              thumbnailUrl={thumbnailUrls[item.assetId]}
+              onStartMove={startMove}
+              onStartResize={startResize}
+              onStartRotate={startRotate}
+              onRemove={onRemoveItem}
+              onToggle={onToggleItem}
+            />
+          ))}
+          {externalDragAssetId && dropPoint && (
+            <div
+              className="canvas-drop-preview"
+              style={{
+                left: `${(dropPoint.x / CANVAS_WIDTH) * 100}%`,
+                top: `${(dropPoint.y / CANVAS_HEIGHT) * 100}%`,
+              }}
+            />
+          )}
+          {!workspace.items.length && !externalDragAssetId && (
+            <div className="freeform-empty-state">
+              <p>Drop an image here to start your board.</p>
+              <p className="text-xs">
+                Images can be moved, resized, rotated, and layered.
+              </p>
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   )
 }
 
-type GridRowViewProps = {
-  row: GridRow
-  rowIndex: number
-  workspace: WorkspaceState
-  thumbnailUrls: Record<string, string>
-  drag: CanvasDrag | null
-  dragOver: { rowId: string; column: number } | null
-  onToggle: (rowId: string, selected: boolean) => void
-  onRemove: (rowId: string, column: number) => void
-  onStartDrag: (drag: CanvasDrag) => void
-  onDragOver: (target: { rowId: string; column: number } | null) => void
-  onDrop: (target: { rowId: string; column: number }) => void
-  onCancelDrag: () => void
+type CanvasItemViewProps = {
+  item: CanvasItem
+  asset?: WorkspaceState['assets'][string]
+  thumbnailUrl?: string
+  onStartMove: (event: ReactPointerEvent, item: CanvasItem) => void
+  onStartResize: (
+    event: ReactPointerEvent,
+    item: CanvasItem,
+    handle: ResizeHandle,
+  ) => void
+  onStartRotate: (event: ReactPointerEvent, item: CanvasItem) => void
+  onRemove: (itemId: string) => void
+  onToggle: (itemId: string, selected: boolean) => void
 }
 
-function GridRowView({
-  row,
-  rowIndex,
-  workspace,
-  thumbnailUrls,
-  drag,
-  dragOver,
-  onToggle,
+function CanvasItemView({
+  item,
+  asset,
+  thumbnailUrl,
+  onStartMove,
+  onStartResize,
+  onStartRotate,
   onRemove,
-  onStartDrag,
-  onDragOver,
-  onDrop,
-  onCancelDrag,
-}: GridRowViewProps) {
+  onToggle,
+}: CanvasItemViewProps) {
+  if (!asset) return null
+  const style = {
+    left: `${(item.x / CANVAS_WIDTH) * 100}%`,
+    top: `${(item.y / CANVAS_HEIGHT) * 100}%`,
+    width: `${(item.width / CANVAS_WIDTH) * 100}%`,
+    height: `${(item.height / CANVAS_HEIGHT) * 100}%`,
+    zIndex: item.zIndex,
+    transform: `rotate(${item.rotation}deg)`,
+  } satisfies CSSProperties
+
   return (
-    <section className="grid-row rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
-      <header className="mb-3 flex flex-wrap items-center gap-3">
-        <Checkbox
-          checked={row.selected}
-          onCheckedChange={(checked) => onToggle(row.id, checked === true)}
-          aria-label={`Select row ${rowIndex + 1} for download`}
+    <div
+      className={`canvas-item ${item.selected ? 'is-selected' : ''}`}
+      style={style}
+      onPointerDown={(event) => onStartMove(event, item)}
+      role="group"
+      aria-label={`${asset.originalFileName} canvas item`}
+    >
+      {thumbnailUrl ? (
+        <img
+          src={thumbnailUrl}
+          alt={asset.originalFileName}
+          draggable={false}
         />
-        <div>
-          <p className="text-sm font-semibold">Row {rowIndex + 1}</p>
-          <p className="text-xs text-muted-foreground">
-            {row.cells.filter((cell) => cell !== null).length} of 3 cells
-            occupied
-          </p>
+      ) : (
+        <div className="canvas-item-placeholder">
+          <strong>{asset.originalFileName}</strong>
+          <span>Thumbnail unavailable</span>
+          <small>{asset.id}</small>
         </div>
-        <span
-          className="ml-auto font-mono text-[10px] text-muted-foreground"
-          title={row.id}
+      )}
+      <div className="canvas-item-toolbar">
+        <Checkbox
+          checked={item.selected}
+          onCheckedChange={(checked) => onToggle(item.id, checked === true)}
+          aria-label={`Select ${asset.originalFileName} for download`}
+          onPointerDown={(event) => event.stopPropagation()}
+        />
+        <Button
+          type="button"
+          variant="destructive"
+          size="icon-xs"
+          aria-label={`Remove ${asset.originalFileName}`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => onRemove(item.id)}
         >
-          {row.id.slice(0, 8)}
-        </span>
-      </header>
-      <Separator className="mb-3" />
-      <div
-        className="grid grid-cols-3 gap-2"
-        role="group"
-        aria-label={`Row ${rowIndex + 1}`}
-      >
-        {row.cells.map((assetId, column) => {
-          const target = { rowId: row.id, column }
-          const asset = assetId ? workspace.assets[assetId] : undefined
-          const isOver =
-            dragOver?.rowId === row.id && dragOver.column === column
-          return (
-            <div
-              key={`${row.id}-${column}`}
-              data-cell-asset={assetId ?? undefined}
-              className={`grid-cell relative aspect-square min-w-0 rounded-lg border border-dashed border-[var(--line)] bg-black/5 ${isOver ? 'is-drag-over' : ''}`}
-              tabIndex={0}
-              role="button"
-              aria-label={
-                asset
-                  ? `Row ${rowIndex + 1}, column ${column + 1}, ${asset.originalFileName}`
-                  : `Empty row ${rowIndex + 1}, column ${column + 1} drop target`
-              }
-              onPointerEnter={() => drag && onDragOver(target)}
-              onPointerUp={() => drag && onDrop(target)}
-              onPointerCancel={onCancelDrag}
-              onDragOver={(event) => {
-                event.preventDefault()
-                onDragOver(target)
-              }}
-              onDrop={(event) => {
-                event.preventDefault()
-                onDrop(target)
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') onCancelDrag()
-              }}
-            >
-              {assetId && asset ? (
-                <>
-                  {thumbnailUrls[assetId] ? (
-                    <img
-                      src={thumbnailUrls[assetId]}
-                      alt={asset.originalFileName}
-                      className="size-full rounded-lg object-cover"
-                      draggable={false}
-                    />
-                  ) : (
-                    <div className="grid size-full place-items-center p-3 text-center text-xs text-muted-foreground">
-                      <span>
-                        <span className="block font-medium">
-                          {asset.originalFileName}
-                        </span>
-                        <span className="mt-1 block">
-                          Thumbnail unavailable
-                        </span>
-                        <span className="mt-1 block font-mono text-[10px]">
-                          {asset.id}
-                        </span>
-                      </span>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    className="absolute inset-0 cursor-grab rounded-lg focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-                    aria-label={`Drag ${asset.originalFileName}`}
-                    onPointerDown={(event) => {
-                      if (event.button === 0) {
-                        event.preventDefault()
-                        onStartDrag({ assetId, source: target })
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="absolute top-1 right-1 z-10 grid size-7 place-items-center rounded-full bg-black/65 text-white hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    aria-label={`Clear row ${rowIndex + 1}, column ${column + 1}`}
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onRemove(row.id, column)
-                    }}
-                  >
-                    <Trash2 aria-hidden="true" className="size-3.5" />
-                  </button>
-                </>
-              ) : (
-                <div className="grid size-full place-items-center p-2 text-center text-xs text-muted-foreground">
-                  <span>
-                    <GripVertical
-                      aria-hidden="true"
-                      className="mx-auto mb-1 size-4"
-                    />
-                    Drop image here
-                  </span>
-                </div>
-              )}
-            </div>
-          )
-        })}
+          <Trash2 aria-hidden="true" />
+        </Button>
       </div>
-    </section>
+      <button
+        type="button"
+        className="canvas-rotate-handle"
+        aria-label={`Rotate ${asset.originalFileName}`}
+        onPointerDown={(event) => onStartRotate(event, item)}
+      >
+        <RotateCw aria-hidden="true" />
+      </button>
+      {(['nw', 'ne', 'sw', 'se'] as const).map((handle) => (
+        <button
+          key={handle}
+          type="button"
+          className={`canvas-resize-handle is-${handle}`}
+          aria-label={`Resize ${asset.originalFileName} from ${handle}`}
+          onPointerDown={(event) => onStartResize(event, item, handle)}
+        />
+      ))}
+    </div>
   )
+}
+
+function resizePatch(
+  item: CanvasItem,
+  handle: ResizeHandle,
+  deltaX: number,
+  deltaY: number,
+): Partial<CanvasItem> {
+  let x = item.x
+  let y = item.y
+  let width = item.width
+  let height = item.height
+
+  if (handle.includes('e')) width += deltaX
+  if (handle.includes('s')) height += deltaY
+  if (handle.includes('w')) {
+    x += deltaX
+    width -= deltaX
+  }
+  if (handle.includes('n')) {
+    y += deltaY
+    height -= deltaY
+  }
+  return { x, y, width, height }
 }

@@ -418,3 +418,170 @@ a {
     animation-iteration-count: 1 !important;
   }
 }
+
+.freeform-canvas {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  touch-action: none;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background-color: color-mix(in oklab, var(--surface) 88%, var(--lagoon) 12%);
+  background-image:
+    linear-gradient(
+      color-mix(in oklab, var(--line) 55%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--line) 55%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 5% 5%;
+  box-shadow: inset 0 1px 0 var(--inset-glint);
+}
+
+.freeform-canvas.is-external-drag {
+  border-color: var(--lagoon-deep);
+}
+
+.freeform-empty-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 0.4rem;
+  text-align: center;
+  color: var(--sea-ink-soft);
+  pointer-events: none;
+}
+
+.canvas-drop-preview {
+  position: absolute;
+  width: 18.333%;
+  height: 22.5%;
+  border: 2px dashed var(--lagoon-deep);
+  border-radius: 0.75rem;
+  background: color-mix(in oklab, var(--lagoon) 18%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.canvas-item {
+  position: absolute;
+  overflow: visible;
+  border: 2px solid transparent;
+  border-radius: 0.75rem;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+  transform-origin: center;
+  box-shadow: 0 10px 24px rgba(23, 58, 64, 0.18);
+}
+
+.canvas-item.is-selected {
+  border-color: var(--lagoon-deep);
+  box-shadow:
+    0 0 0 3px color-mix(in oklab, var(--lagoon) 28%, transparent),
+    0 12px 26px rgba(23, 58, 64, 0.2);
+}
+
+.canvas-item > img,
+.canvas-item-placeholder {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.6rem;
+  object-fit: cover;
+  background: color-mix(in oklab, var(--surface-strong) 82%, var(--lagoon) 18%);
+}
+
+.canvas-item-placeholder {
+  display: grid;
+  place-content: center;
+  gap: 0.3rem;
+  padding: 0.75rem;
+  overflow: hidden;
+  text-align: center;
+  color: var(--sea-ink-soft);
+  font-size: 0.75rem;
+}
+
+.canvas-item-placeholder small {
+  overflow: hidden;
+  font-family: monospace;
+  font-size: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-item-toolbar {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  left: 0.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.canvas-item:hover .canvas-item-toolbar,
+.canvas-item:focus-within .canvas-item-toolbar,
+.canvas-item.is-selected .canvas-item-toolbar {
+  opacity: 1;
+}
+
+.canvas-rotate-handle,
+.canvas-resize-handle {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--lagoon-deep);
+  background: var(--surface-strong);
+  color: var(--sea-ink);
+  box-shadow: 0 2px 8px rgba(23, 58, 64, 0.18);
+}
+
+.canvas-rotate-handle {
+  top: -2rem;
+  left: 50%;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+
+.canvas-rotate-handle svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.canvas-resize-handle {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.2rem;
+}
+
+.canvas-resize-handle.is-nw {
+  top: -0.4rem;
+  left: -0.4rem;
+  cursor: nwse-resize;
+}
+.canvas-resize-handle.is-ne {
+  top: -0.4rem;
+  right: -0.4rem;
+  cursor: nesw-resize;
+}
+.canvas-resize-handle.is-sw {
+  bottom: -0.4rem;
+  left: -0.4rem;
+  cursor: nesw-resize;
+}
+.canvas-resize-handle.is-se {
+  right: -0.4rem;
+  bottom: -0.4rem;
+  cursor: nwse-resize;
+}
