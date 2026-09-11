@@ -7,7 +7,7 @@ import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 const config = defineConfig({
-  base: "/immich-grid",
+  base: '/immich-grid',
   resolve: { tsconfigPaths: true },
   plugins: [
     devtools(),
@@ -16,9 +16,9 @@ const config = defineConfig({
       spa: {
         enabled: true,
         prerender: {
-          outputPath: "/index.html"
-        }
-      }
+          outputPath: '/index.html',
+        },
+      },
     }),
     viteReact(),
   ],

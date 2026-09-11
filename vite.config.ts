@@ -5,7 +5,6 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { nitro } from 'nitro/vite'
 
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
@@ -17,9 +16,9 @@ const config = defineConfig({
       spa: {
         enabled: true,
         prerender: {
-          outputPath: "/index.html"
-        }
-      }
+          outputPath: '/index.html',
+        },
+      },
     }),
     viteReact(),
   ],
