@@ -1,5 +1,12 @@
-export const CANVAS_WIDTH = 1200
-export const CANVAS_HEIGHT = 800
+export const CELL_WIDTH = 900
+export const CELL_HEIGHT = 900
+export const GRID_COLUMNS = 3
+export const DISPLAY_SCALE = 1 / 3
+export const MIN_ROW_COUNT = 1
+export const MAX_ROW_COUNT = 100
+export const DEFAULT_ROW_COUNT = 3
+export const CANVAS_WIDTH = GRID_COLUMNS * CELL_WIDTH
+export const CANVAS_HEIGHT = DEFAULT_ROW_COUNT * CELL_HEIGHT
 export const MIN_ITEM_WIDTH = 80
 export const MIN_ITEM_HEIGHT = 60
 
@@ -24,8 +31,9 @@ export type WorkspaceAsset = {
 }
 
 export type WorkspaceState = {
-  version: 2
+  version: 3
   serverUrl: string
+  rowCount: number
   items: CanvasItem[]
   assets: Record<string, WorkspaceAsset>
 }
@@ -36,6 +44,12 @@ export type CanvasItemPatch = Partial<
     'x' | 'y' | 'width' | 'height' | 'rotation' | 'zIndex' | 'selected'
   >
 >
+
+export type CanvasLayerMove = 'front' | 'forward' | 'backward' | 'back'
+
+export function canvasHeight(rowCount: number): number {
+  return Math.max(MIN_ROW_COUNT, rowCount) * CELL_HEIGHT
+}
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), maximum)
@@ -49,13 +63,13 @@ function nextZIndex(items: CanvasItem[]): number {
   return items.reduce((maximum, item) => Math.max(maximum, item.zIndex), 0) + 1
 }
 
-function normalizeItem(item: CanvasItem): CanvasItem {
+function normalizeItem(item: CanvasItem, rowCount: number): CanvasItem {
   const width = clamp(item.width, MIN_ITEM_WIDTH, CANVAS_WIDTH)
-  const height = clamp(item.height, MIN_ITEM_HEIGHT, CANVAS_HEIGHT)
+  const height = clamp(item.height, MIN_ITEM_HEIGHT, canvasHeight(rowCount))
   return {
     ...item,
     x: clamp(item.x, 0, CANVAS_WIDTH - width),
-    y: clamp(item.y, 0, CANVAS_HEIGHT - height),
+    y: clamp(item.y, 0, canvasHeight(rowCount) - height),
     width,
     height,
     rotation: Number.isFinite(item.rotation) ? item.rotation : 0,
@@ -63,7 +77,13 @@ function normalizeItem(item: CanvasItem): CanvasItem {
 }
 
 export function createInitialWorkspace(serverUrl = ''): WorkspaceState {
-  return { version: 2, serverUrl, items: [], assets: {} }
+  return {
+    version: 3,
+    serverUrl,
+    rowCount: DEFAULT_ROW_COUNT,
+    items: [],
+    assets: {},
+  }
 }
 
 export function addAssetToCanvas(
@@ -76,17 +96,20 @@ export function addAssetToCanvas(
   const offset = (state.items.length % 6) * 24
   const width = 220
   const height = 180
-  const item = normalizeItem({
-    id: crypto.randomUUID(),
-    assetId: asset.id,
-    x: position?.x ?? 40 + offset,
-    y: position?.y ?? 40 + offset,
-    width,
-    height,
-    rotation: 0,
-    zIndex: nextZIndex(state.items),
-    selected: false,
-  })
+  const item = normalizeItem(
+    {
+      id: crypto.randomUUID(),
+      assetId: asset.id,
+      x: position?.x ?? 40 + offset,
+      y: position?.y ?? 40 + offset,
+      width,
+      height,
+      rotation: 0,
+      zIndex: nextZIndex(state.items),
+      selected: false,
+    },
+    state.rowCount,
+  )
   return {
     state: {
       ...state,
@@ -107,7 +130,10 @@ export function updateCanvasItem(
   if (itemIndex < 0) return state
 
   const items = [...state.items]
-  items[itemIndex] = normalizeItem({ ...items[itemIndex], ...patch })
+  items[itemIndex] = normalizeItem(
+    { ...items[itemIndex], ...patch },
+    state.rowCount,
+  )
   return { ...state, items }
 }
 
@@ -115,9 +141,53 @@ export function bringCanvasItemToFront(
   state: WorkspaceState,
   itemId: string,
 ): WorkspaceState {
-  const itemIndex = state.items.findIndex((item) => item.id === itemId)
-  if (itemIndex < 0) return state
-  return updateCanvasItem(state, itemId, { zIndex: nextZIndex(state.items) })
+  return moveCanvasItem(state, itemId, 'front')
+}
+
+export function moveCanvasItem(
+  state: WorkspaceState,
+  itemId: string,
+  direction: CanvasLayerMove,
+): WorkspaceState {
+  const ordered = [...state.items].sort(
+    (left, right) => left.zIndex - right.zIndex,
+  )
+  const currentIndex = ordered.findIndex((item) => item.id === itemId)
+  if (currentIndex < 0) return state
+
+  const targetIndex =
+    direction === 'front'
+      ? ordered.length - 1
+      : direction === 'back'
+        ? 0
+        : direction === 'forward'
+          ? Math.min(currentIndex + 1, ordered.length - 1)
+          : Math.max(currentIndex - 1, 0)
+  if (targetIndex === currentIndex) return state
+
+  const [item] = ordered.splice(currentIndex, 1)
+  ordered.splice(targetIndex, 0, item)
+  const zIndexes = new Map(
+    ordered.map((candidate, index) => [candidate.id, index + 1]),
+  )
+  return {
+    ...state,
+    items: state.items.map((item) => ({
+      ...item,
+      zIndex: zIndexes.get(item.id) ?? item.zIndex,
+    })),
+  }
+}
+
+export function addRowAtTop(state: WorkspaceState): WorkspaceState {
+  if (state.rowCount >= MAX_ROW_COUNT) return state
+  return {
+    ...state,
+    rowCount: state.rowCount + 1,
+    items: state.items.map((item) =>
+      normalizeItem({ ...item, y: item.y + CELL_HEIGHT }, state.rowCount + 1),
+    ),
+  }
 }
 
 export function removeCanvasItem(

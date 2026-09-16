@@ -1,11 +1,15 @@
 import { normalizeServerUrl } from './immich'
 import {
-  CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  DEFAULT_ROW_COUNT,
+  MAX_ROW_COUNT,
   MIN_ITEM_HEIGHT,
   MIN_ITEM_WIDTH,
+  MIN_ROW_COUNT,
+  canvasHeight,
   createInitialWorkspace,
 } from './grid-state'
+
 import type { CanvasItem, WorkspaceAsset, WorkspaceState } from './grid-state'
 
 export const WORKSPACE_STORAGE_KEY = 'immich-grid:workspace:v1'
@@ -18,8 +22,9 @@ export type StoredCredentials = {
 
 type ExportPayload = {
   format: 'immich-grid'
-  version: 2
+  version: 3
   serverUrl: string
+  rowCount: number
   items: CanvasItem[]
   assets: Record<string, WorkspaceAsset>
 }
@@ -55,6 +60,17 @@ function isFiniteNumber(value: unknown): value is number {
 function validDimension(value: unknown): value is number | null {
   return value === null || isFiniteNumber(value)
 }
+function readRowCount(value: unknown): number {
+  if (
+    !isFiniteNumber(value) ||
+    !Number.isInteger(value) ||
+    value < MIN_ROW_COUNT ||
+    value > MAX_ROW_COUNT
+  ) {
+    throw new Error('Workspace contains an invalid row count.')
+  }
+  return value
+}
 
 function validateAsset(value: unknown, expectedId: string): WorkspaceAsset {
   if (!isRecord(value))
@@ -79,7 +95,11 @@ function validateAsset(value: unknown, expectedId: string): WorkspaceAsset {
   }
 }
 
-function validateItem(value: unknown, itemIds: Set<string>): CanvasItem {
+function validateItem(
+  value: unknown,
+  itemIds: Set<string>,
+  rowCount: number,
+): CanvasItem {
   if (!isRecord(value))
     throw new Error('Workspace contains an invalid canvas item.')
   if (
@@ -98,11 +118,11 @@ function validateItem(value: unknown, itemIds: Set<string>): CanvasItem {
     value.width < MIN_ITEM_WIDTH ||
     value.height < MIN_ITEM_HEIGHT ||
     value.width > CANVAS_WIDTH ||
-    value.height > CANVAS_HEIGHT ||
+    value.height > canvasHeight(rowCount) ||
     value.x < 0 ||
     value.y < 0 ||
     value.x > CANVAS_WIDTH - value.width ||
-    value.y > CANVAS_HEIGHT - value.height
+    value.y > canvasHeight(rowCount) - value.height
   ) {
     throw new Error('Workspace contains invalid canvas item geometry.')
   }
@@ -133,6 +153,7 @@ function validateAssets(value: unknown): Record<string, WorkspaceAsset> {
 function migrateLegacyRows(
   rowsValue: unknown,
   assets: Record<string, WorkspaceAsset>,
+  rowCount: number,
 ): CanvasItem[] {
   if (!Array.isArray(rowsValue)) throw new Error('Workspace rows are invalid.')
   const rowIds = new Set<string>()
@@ -175,7 +196,7 @@ function migrateLegacyRows(
             id: `${row.id}-${column}`,
             assetId,
             x: 40 + column * 260,
-            y: Math.min(40 + rowIndex * 200, CANVAS_HEIGHT - 180),
+            y: Math.min(40 + rowIndex * 200, canvasHeight(rowCount) - 180),
             width: 220,
             height: 180,
             rotation: 0,
@@ -183,6 +204,7 @@ function migrateLegacyRows(
             selected: row.selected,
           },
           itemIds,
+          rowCount,
         ),
       )
     }
@@ -223,42 +245,59 @@ export function parseImportedWorkspace(json: string): WorkspaceState {
     typeof value.serverUrl !== 'string' ||
     !isRecord(value.assets)
   ) {
-    throw new Error(
-      'This export is not a supported freeform Immich Grid workspace.',
-    )
+    throw new Error('This export is not a supported Immich Grid workspace.')
   }
 
   const serverUrl = normalizeServerUrl(value.serverUrl)
   const assets = validateAssets(value.assets)
-  if (value.version === 2 && Array.isArray(value.items)) {
+  if (value.version === 3 && Array.isArray(value.items)) {
+    const rowCount = readRowCount(value.rowCount)
     const itemIds = new Set<string>()
-    const items = value.items.map((item) => validateItem(item, itemIds))
+    const items = value.items.map((item) =>
+      validateItem(item, itemIds, rowCount),
+    )
     return {
-      version: 2,
+      version: 3,
       serverUrl,
+      rowCount,
+      items,
+      assets: referencedAssets(items, assets),
+    }
+  }
+  if (value.version === 2 && Array.isArray(value.items)) {
+    const rowCount = DEFAULT_ROW_COUNT
+    const itemIds = new Set<string>()
+    const items = value.items.map((item) =>
+      validateItem(item, itemIds, rowCount),
+    )
+    return {
+      version: 3,
+      serverUrl,
+      rowCount,
       items,
       assets: referencedAssets(items, assets),
     }
   }
   if (value.version === 1 && Array.isArray(value.rows)) {
-    const items = migrateLegacyRows(value.rows, assets)
+    const rowCount = DEFAULT_ROW_COUNT
+    const items = migrateLegacyRows(value.rows, assets, rowCount)
     return {
-      version: 2,
+      version: 3,
       serverUrl,
+      rowCount,
       items,
       assets: referencedAssets(items, assets),
     }
   }
-  throw new Error(
-    'This export is not a supported freeform Immich Grid workspace.',
-  )
+  throw new Error('This export is not a supported Immich Grid workspace.')
 }
 
 export function serializeWorkspace(state: WorkspaceState): string {
   const payload: ExportPayload = {
     format: 'immich-grid',
-    version: 2,
+    version: 3,
     serverUrl: state.serverUrl ? normalizeServerUrl(state.serverUrl) : '',
+    rowCount: state.rowCount,
     items: state.items.map((item) => ({ ...item })),
     assets: { ...state.assets },
   }

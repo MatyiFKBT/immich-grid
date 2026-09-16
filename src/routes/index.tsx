@@ -26,8 +26,10 @@ import {
 import { Separator } from '../components/ui/separator'
 import {
   addAssetToCanvas,
+  addRowAtTop,
   bringCanvasItemToFront,
   createInitialWorkspace,
+  moveCanvasItem,
   removeCanvasItem,
   toggleItemSelection,
   updateCanvasItem,
@@ -347,6 +349,17 @@ function ImmichGridApp() {
     setWorkspace((current) => bringCanvasItemToFront(current, itemId))
   }
 
+  function moveItemLayer(
+    itemId: string,
+    direction: Parameters<typeof moveCanvasItem>[2],
+  ) {
+    setWorkspace((current) => moveCanvasItem(current, itemId, direction))
+  }
+
+  function addRow() {
+    setWorkspace((current) => addRowAtTop(current))
+  }
+
   function exportWorkspace() {
     const blob = new Blob([serializeWorkspace(workspace)], {
       type: 'application/json',
@@ -547,6 +560,8 @@ function ImmichGridApp() {
             onRemoveItem={removeItem}
             onToggleItem={toggleItem}
             onBringToFront={bringItemToFront}
+            onMoveLayer={moveItemLayer}
+            onAddRow={addRow}
             onCancelExternalDrag={() => setExternalDragAssetId(null)}
           />
         </div>
