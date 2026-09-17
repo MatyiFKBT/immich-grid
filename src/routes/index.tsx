@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useSelector } from '@tanstack/react-store'
 import { FileDown, FileUp, Images, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
@@ -17,22 +18,8 @@ import {
   CardTitle,
 } from '../components/ui/card'
 import { Separator } from '../components/ui/separator'
-import {
-  addAssetToCanvas,
-  addRowAtTop,
-  bringCanvasItemToFront,
-  createInitialWorkspace,
-  moveCanvasItem,
-  removeCanvasItem,
-  resetItemAspectRatio,
-  updateCanvasItem,
-  toggleItemSelection,
-} from '../lib/grid-state'
-import type {
-  CanvasItem,
-  WorkspaceAsset,
-  WorkspaceState,
-} from '../lib/grid-state'
+import type { WorkspaceAsset } from '../lib/grid-state'
+import { workspaceActions, workspaceStore } from '../lib/workspace-store'
 import {
   describeImmichError,
   fetchAssetBlob,
@@ -60,9 +47,7 @@ type Notice = {
 }
 
 function ImmichGridApp() {
-  const [workspace, setWorkspace] = useState<WorkspaceState>(() =>
-    createInitialWorkspace(),
-  )
+  const workspace = useSelector(workspaceStore)
   const [connection, setConnection] = useState<ImmichConnection | null>(null)
   const [credentialDraft, setCredentialDraft] = useState({
     serverUrl: '',
@@ -131,7 +116,7 @@ function ImmichGridApp() {
   )
   useEffect(() => {
     const local = loadLocalState()
-    setWorkspace(local.workspace)
+    workspaceActions.replace(local.workspace)
     if (local.credentials) {
       setCredentialDraft(local.credentials)
       const restoredConnection = {
@@ -259,7 +244,7 @@ function ImmichGridApp() {
       resetThumbnailCache()
       setConnection(nextConnection)
       setCredentialDraft(nextConnection)
-      setWorkspace((current) => ({ ...current, serverUrl }))
+      workspaceActions.setServerUrl(serverUrl)
       if (!saveCredentials(nextConnection)) {
         setNotice({
           variant: 'default',
@@ -315,7 +300,7 @@ function ImmichGridApp() {
         : null
     if (asset === null) return
 
-    const result = addAssetToCanvas(workspace, asset, position)
+    const result = workspaceActions.addAsset(asset, position)
     if (!result.placed) {
       setNotice({
         variant: 'destructive',
@@ -324,7 +309,6 @@ function ImmichGridApp() {
       })
       return
     }
-    setWorkspace(result.state)
   }
 
   function addAsset(asset: ImmichAsset) {
@@ -333,36 +317,6 @@ function ImmichGridApp() {
 
   function startBrowserDrag(asset: ImmichAsset) {
     setExternalDragAssetId(asset.id)
-  }
-
-  function updateItem(itemId: string, patch: Partial<CanvasItem>) {
-    setWorkspace((current) => updateCanvasItem(current, itemId, patch))
-  }
-
-  function resetAspect(itemId: string) {
-    setWorkspace((current) => resetItemAspectRatio(current, itemId))
-  }
-  function removeItem(itemId: string) {
-    setWorkspace((current) => removeCanvasItem(current, itemId))
-  }
-
-  function toggleItem(itemId: string, selected: boolean) {
-    setWorkspace((current) => toggleItemSelection(current, itemId, selected))
-  }
-
-  function bringItemToFront(itemId: string) {
-    setWorkspace((current) => bringCanvasItemToFront(current, itemId))
-  }
-
-  function moveItemLayer(
-    itemId: string,
-    direction: Parameters<typeof moveCanvasItem>[2],
-  ) {
-    setWorkspace((current) => moveCanvasItem(current, itemId, direction))
-  }
-
-  function addRow() {
-    setWorkspace((current) => addRowAtTop(current))
   }
 
   function exportWorkspace() {
@@ -383,7 +337,7 @@ function ImmichGridApp() {
     if (!file) return
     try {
       const imported = parseImportedWorkspace(await file.text())
-      setWorkspace(imported)
+      workspaceActions.replace(imported)
       const activeServer = connection
         ? normalizeServerUrl(connection.serverUrl)
         : null
@@ -541,7 +495,6 @@ function ImmichGridApp() {
           )}
 
           <GridCanvas
-            workspace={workspace}
             thumbnailUrls={thumbnailUrls}
             externalDragAssetId={externalDragAssetId}
             onAddAsset={(assetId, position) => {
@@ -551,13 +504,6 @@ function ImmichGridApp() {
               })
               setExternalDragAssetId(null)
             }}
-            onUpdateItem={updateItem}
-            onResetItem={resetAspect}
-            onRemoveItem={removeItem}
-            onToggleItem={toggleItem}
-            onBringToFront={bringItemToFront}
-            onMoveLayer={moveItemLayer}
-            onAddRow={addRow}
             onCancelExternalDrag={() => setExternalDragAssetId(null)}
           />
         </div>
