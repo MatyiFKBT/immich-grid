@@ -41,6 +41,18 @@ export function exportCanvasRegions(
   }
 }
 
+export function buildRowRegion(rowIndex: number): CanvasRegion[] {
+  return [
+    [
+      0,
+      rowIndex * CELL_HEIGHT,
+      CANVAS_WIDTH,
+      CELL_HEIGHT,
+      `immich-grid-row-${rowIndex + 1}.png`,
+    ],
+  ]
+}
+
 export function buildRowRegions(rowCount: number): CanvasRegion[] {
   const regions: CanvasRegion[] = []
   for (let row = 0; row < rowCount; row += 1) {

@@ -7,13 +7,11 @@ export function CanvasItemNode({
   item,
   asset,
   thumbnailUrl,
-  selected,
   onSelect,
   onMoveStart,
   onMoveEnd,
   onTransformEnd,
   onRemove,
-  onToggle,
   registerNode,
   canvasHeight: boardHeight,
 }: CanvasItemNodeProps) {
@@ -72,7 +70,6 @@ export function CanvasItemNode({
           width={width}
           height={height}
           cornerRadius={18}
-          listening={false}
         />
       ) : (
         <Konva.Rect
@@ -80,7 +77,6 @@ export function CanvasItemNode({
           height={height}
           cornerRadius={18}
           fill="#dcefeb"
-          listening={false}
         />
       )}
       {!image && (
@@ -93,51 +89,6 @@ export function CanvasItemNode({
           fontSize={24}
           fill="#315b60"
           ellipsis
-          listening={false}
-        />
-      )}
-      {selected && (
-        <Konva.Rect
-          width={width}
-          height={height}
-          cornerRadius={18}
-          stroke="#166b73"
-          strokeWidth={8}
-          shadowColor="#166b73"
-          shadowBlur={18}
-          shadowOpacity={0.35}
-          listening={false}
-        />
-      )}
-      <Konva.Rect
-        x={12}
-        y={12}
-        width={controlSize}
-        height={controlSize}
-        cornerRadius={10}
-        fill={selected ? '#166b73' : '#f8fffd'}
-        stroke="#166b73"
-        strokeWidth={3}
-        onClick={(event) => {
-          event.cancelBubble = true
-          onToggle(item.id, !item.selected)
-        }}
-        onTap={(event) => {
-          event.cancelBubble = true
-          onToggle(item.id, !item.selected)
-        }}
-      />
-      {selected && (
-        <Konva.Text
-          x={12}
-          y={12}
-          width={controlSize}
-          height={controlSize}
-          text="✓"
-          align="center"
-          verticalAlign="middle"
-          fontSize={34}
-          fill="#f8fffd"
           listening={false}
         />
       )}

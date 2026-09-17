@@ -1,12 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import {
-  Download,
-  FileDown,
-  FileUp,
-  Images,
-  LoaderCircle,
-  ShieldAlert,
-} from 'lucide-react'
+import { Download, FileDown, FileUp, Images, ShieldAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { AssetBrowser } from '../components/asset-browser'
@@ -46,7 +39,7 @@ import {
   searchImages,
 } from '../lib/immich'
 import type { ImmichAsset, ImmichConnection } from '../lib/immich'
-import { downloadSelectedItems } from '../lib/download'
+import { downloadRowItems } from '../lib/download'
 import {
   clearCredentials,
   loadLocalState,
@@ -423,29 +416,31 @@ function ImmichGridApp() {
       // Keep the form usable while the user is still entering a URL.
     }
   }
-  async function downloadRows() {
-    if (!connection) return
+  async function downloadRow(row: number) {
+    if (!connection) {
+      setNotice({
+        variant: 'destructive',
+        title: 'Download requires connection',
+        message: 'Connect with a token to download originals.',
+      })
+      return
+    }
     setDownloadBusy(true)
     setDownloadStatus(null)
     try {
-      const result = await downloadSelectedItems(workspace, connection)
+      const result = await downloadRowItems(workspace, connection, row)
       const failureSummary = result.failed.length
         ? ` ${result.failed.length} failed: ${result.failed
             .map((failure) => `${failure.itemId}: ${failure.message}`)
             .join('; ')}`
         : ''
       setDownloadStatus(
-        `${result.completed} original file${result.completed === 1 ? '' : 's'} downloaded.${failureSummary}`,
+        `${result.completed} original file${result.completed === 1 ? '' : 's'} downloaded from row ${row + 1}.${failureSummary}`,
       )
     } finally {
       setDownloadBusy(false)
     }
   }
-
-  const selectedItems = workspace.items.filter((item) => item.selected)
-  const canDownload =
-    Boolean(connection?.apiToken) && selectedItems.length > 0 && !downloadBusy
-
   return (
     <main className="page-wrap py-6 sm:py-10">
       <div className="grid gap-6">
@@ -562,6 +557,8 @@ function ImmichGridApp() {
             onBringToFront={bringItemToFront}
             onMoveLayer={moveItemLayer}
             onAddRow={addRow}
+            onDownloadRow={(row) => void downloadRow(row)}
+            downloadBusy={downloadBusy}
             onCancelExternalDrag={() => setExternalDragAssetId(null)}
           />
         </div>
@@ -570,10 +567,6 @@ function ImmichGridApp() {
         <Card className="island-shell">
           <CardHeader>
             <CardTitle>Workspace actions</CardTitle>
-            <CardDescription>
-              {selectedItems.length} image
-              {selectedItems.length === 1 ? '' : 's'} selected for download
-            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={exportWorkspace}>
@@ -595,23 +588,6 @@ function ImmichGridApp() {
               <FileUp aria-hidden="true" />
               Import JSON
             </Button>
-            <Button
-              type="button"
-              onClick={() => void downloadRows()}
-              disabled={!canDownload}
-            >
-              {downloadBusy ? (
-                <LoaderCircle aria-hidden="true" className="animate-spin" />
-              ) : (
-                <Download aria-hidden="true" />
-              )}
-              {downloadBusy ? 'Downloading…' : 'Download selected originals'}
-            </Button>
-            {!connection && (
-              <p className="basis-full text-xs text-muted-foreground">
-                Connect with a token to download originals.
-              </p>
-            )}
           </CardContent>
         </Card>
       </div>

@@ -24,7 +24,6 @@ export function CanvasContentLayer({
   onUpdateItem,
   updateTransform,
   removeItem,
-  toggleItem,
 }: {
   workspace: WorkspaceState
   orderedItems: CanvasItem[]
@@ -47,7 +46,6 @@ export function CanvasContentLayer({
     y: number,
   ) => void
   removeItem: (itemId: string) => void
-  toggleItem: (itemId: string, selected: boolean) => void
 }) {
   return (
     <Konva.Layer scaleX={displayScale} scaleY={displayScale}>
@@ -57,13 +55,11 @@ export function CanvasContentLayer({
           item={item}
           asset={workspace.assets[item.assetId]}
           thumbnailUrl={thumbnailUrls[item.assetId]}
-          selected={item.selected}
           onSelect={selectItem}
           onMoveStart={startItemMove}
           onMoveEnd={(itemId, x, y) => onUpdateItem(itemId, { x, y })}
           onTransformEnd={updateTransform}
           onRemove={removeItem}
-          onToggle={toggleItem}
           registerNode={registerNode}
           canvasHeight={boardHeight}
         />
