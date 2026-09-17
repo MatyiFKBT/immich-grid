@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react'
 import type KonvaTypes from 'konva'
@@ -11,12 +12,9 @@ import type {
 import { CanvasGridLayer } from './grid-canvas-grid'
 import { CanvasContentLayer } from './grid-canvas-content'
 import { CanvasToolbar } from './grid-canvas-toolbar'
+import { Button } from './ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
-import {
-  buildCellRegions,
-  buildRowRegions,
-  exportCanvasRegions,
-} from '#/lib/grid-canvas-export'
+import { buildRowRegion, exportCanvasRegions } from '#/lib/grid-canvas-export'
 import type { CanvasPoint, CanvasRegion } from './grid-canvas-types'
 
 export type { CanvasPoint }
@@ -28,6 +26,7 @@ export type GridCanvasProps = {
   onAddAsset: (assetId: string, position: CanvasPoint) => void
   onUpdateItem: (itemId: string, patch: Partial<CanvasItem>) => void
   onRemoveItem: (itemId: string) => void
+  onResetItem: (itemId: string) => void
   onToggleItem: (itemId: string, selected: boolean) => void
   onBringToFront: (itemId: string) => void
   onMoveLayer: (itemId: string, direction: CanvasLayerMove) => void
@@ -41,6 +40,7 @@ export function GridCanvas({
   externalDragAssetId,
   onAddAsset,
   onUpdateItem,
+  onResetItem,
   onRemoveItem,
   onToggleItem,
   onBringToFront,
@@ -60,7 +60,6 @@ export function GridCanvas({
   const [exporting, setExporting] = useState(false)
   const boardHeight = canvasHeight(workspace.rowCount)
   const displayScale = canvasWidth / CANVAS_WIDTH
-  const selectedItems = workspace.items.filter((item) => item.selected)
   const displayHeight = boardHeight * displayScale
 
   useEffect(() => {
@@ -88,10 +87,9 @@ export function GridCanvas({
   useEffect(() => {
     const transformer = transformerRef.current
     if (!transformer) return
-    const selected = workspace.items.some(
-      (item) => item.id === activeItemId && item.selected,
-    )
-    const node = selected ? itemRefs.current.get(activeItemId ?? '') : undefined
+    const node = activeItemId
+      ? (itemRefs.current.get(activeItemId) ?? undefined)
+      : undefined
     transformer.nodes(node ? [node] : [])
     transformer.getLayer()?.batchDraw()
   }, [activeItemId, workspace.items])
@@ -201,7 +199,7 @@ export function GridCanvas({
     onBringToFront(itemId)
   }
 
-  function runExport(regions: CanvasRegion[]) {
+  async function runExport(regions: CanvasRegion[]) {
     const stage = stageRef.current
     const gridLayer = gridLayerRef.current
     const transformer = transformerRef.current
@@ -209,30 +207,29 @@ export function GridCanvas({
 
     setExporting(true)
     const selectedNodes = transformer.nodes()
-    exportCanvasRegions(
-      stage,
-      regions,
-      displayScale,
-      () => {
-        gridLayer.hide()
-        transformer.nodes([])
-        stage.draw()
-      },
-      () => {
-        gridLayer.show()
-        transformer.nodes(selectedNodes)
-        stage.draw()
-      },
-    )
-    setExporting(false)
+    try {
+      await exportCanvasRegions(
+        stage,
+        regions,
+        displayScale,
+        () => {
+          gridLayer.hide()
+          transformer.nodes([])
+          stage.draw()
+        },
+        () => {
+          gridLayer.show()
+          transformer.nodes(selectedNodes)
+          stage.draw()
+        },
+      )
+    } finally {
+      setExporting(false)
+    }
   }
 
-  function exportRows() {
-    runExport(buildRowRegions(workspace.rowCount))
-  }
-
-  function exportCells() {
-    runExport(buildCellRegions(workspace.rowCount))
+  function exportRow(rowIndex: number) {
+    void runExport(buildRowRegion(rowIndex))
   }
 
   const orderedItems = [...workspace.items].sort(
@@ -240,7 +237,7 @@ export function GridCanvas({
   )
 
   return (
-    <Card className="island-shell border-0 bg-transparent shadow-none">
+    <Card className="island-shell border-0 bg-transparent shadow-none p-2">
       <CardHeader className="gap-3 px-0 pt-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -254,87 +251,108 @@ export function GridCanvas({
           pixels and scales with the window.
         </p>
         <CanvasToolbar
-          selectedCount={selectedItems.length}
-          itemCount={workspace.items.length}
           activeItemId={activeItemId}
-          exporting={exporting}
-          mounted={mounted}
+          itemCount={workspace.items.length}
           onMoveLayer={onMoveLayer}
           onAddRow={onAddRow}
-          onExportRows={exportRows}
-          onExportCells={exportCells}
         />
       </CardHeader>
       <CardContent className="px-0 pb-0">
-        <div
-          ref={canvasRef}
-          className={`freeform-canvas ${externalDragAssetId ? 'is-external-drag' : ''}`}
-          style={{ aspectRatio: `${CANVAS_WIDTH} / ${boardHeight}` }}
-          onDragOver={(event: ReactDragEvent<HTMLDivElement>) => {
-            event.preventDefault()
-            updateDropPoint(event.clientX, event.clientY)
-          }}
-          onDrop={(event: ReactDragEvent<HTMLDivElement>) => {
-            event.preventDefault()
-            dropExternal(event.clientX, event.clientY)
-          }}
-        >
-          {mounted && (
-            <Konva.Stage
-              ref={stageRef}
-              width={canvasWidth}
-              height={displayHeight}
-              role="application"
-              aria-label="Immich image board"
-              style={{ width: '100%', height: '100%' }}
-              onMouseMove={handleStageMouseMove}
-              onTouchMove={(event) =>
-                updateDropPoint(
-                  event.evt.touches[0].clientX,
-                  event.evt.touches[0].clientY,
-                )
-              }
-              onMouseUp={handleStageMouseUp}
-              onTouchEnd={(event) => {
-                const touch = event.evt.changedTouches[0]
-                if (externalDragAssetId)
-                  dropExternal(touch.clientX, touch.clientY)
-              }}
-              onMouseDown={clearSelection}
-              onTouchStart={(event) => {
-                if (event.target === event.currentTarget) {
-                  setActiveItemId(null)
-                  for (const item of workspace.items) {
-                    if (item.selected) onToggleItem(item.id, false)
-                  }
+        <div className="flex items-start gap-3">
+          <div
+            ref={canvasRef}
+            className={`freeform-canvas min-w-0 flex-1 ${externalDragAssetId ? 'is-external-drag' : ''}`}
+            style={{ aspectRatio: `${CANVAS_WIDTH} / ${boardHeight}` }}
+            onDragOver={(event: ReactDragEvent<HTMLDivElement>) => {
+              event.preventDefault()
+              updateDropPoint(event.clientX, event.clientY)
+            }}
+            onDrop={(event: ReactDragEvent<HTMLDivElement>) => {
+              event.preventDefault()
+              dropExternal(event.clientX, event.clientY)
+            }}
+          >
+            {mounted && (
+              <Konva.Stage
+                ref={stageRef}
+                width={canvasWidth}
+                height={displayHeight}
+                role="application"
+                aria-label="Immich image board"
+                style={{ width: '100%', height: '100%' }}
+                onMouseMove={handleStageMouseMove}
+                onTouchMove={(event) =>
+                  updateDropPoint(
+                    event.evt.touches[0].clientX,
+                    event.evt.touches[0].clientY,
+                  )
                 }
-              }}
-            >
-              <CanvasGridLayer
-                rowCount={workspace.rowCount}
-                boardHeight={boardHeight}
-                displayScale={displayScale}
-                layerRef={gridLayerRef}
-              />
-              <CanvasContentLayer
-                workspace={workspace}
-                orderedItems={orderedItems}
-                thumbnailUrls={thumbnailUrls}
-                displayScale={displayScale}
-                boardHeight={boardHeight}
-                dropPoint={dropPoint}
-                externalDragAssetId={externalDragAssetId}
-                transformerRef={transformerRef}
-                registerNode={registerNode}
-                selectItem={selectItem}
-                startItemMove={startItemMove}
-                onUpdateItem={onUpdateItem}
-                updateTransform={updateTransform}
-                removeItem={onRemoveItem}
-                toggleItem={onToggleItem}
-              />
-            </Konva.Stage>
-          )}
+                onMouseUp={handleStageMouseUp}
+                onTouchEnd={(event) => {
+                  const touch = event.evt.changedTouches[0]
+                  if (externalDragAssetId)
+                    dropExternal(touch.clientX, touch.clientY)
+                }}
+                onMouseDown={clearSelection}
+                onTouchStart={(event) => {
+                  if (event.target === event.currentTarget) {
+                    setActiveItemId(null)
+                    for (const item of workspace.items) {
+                      if (item.selected) onToggleItem(item.id, false)
+                    }
+                  }
+                }}
+              >
+                <CanvasGridLayer
+                  rowCount={workspace.rowCount}
+                  boardHeight={boardHeight}
+                  displayScale={displayScale}
+                  layerRef={gridLayerRef}
+                />
+                <CanvasContentLayer
+                  workspace={workspace}
+                  orderedItems={orderedItems}
+                  thumbnailUrls={thumbnailUrls}
+                  displayScale={displayScale}
+                  boardHeight={boardHeight}
+                  dropPoint={dropPoint}
+                  externalDragAssetId={externalDragAssetId}
+                  transformerRef={transformerRef}
+                  registerNode={registerNode}
+                  selectItem={selectItem}
+                  startItemMove={startItemMove}
+                  onUpdateItem={onUpdateItem}
+                  updateTransform={updateTransform}
+                  removeItem={onRemoveItem}
+                  onResetAspectRatio={onResetItem}
+                />
+              </Konva.Stage>
+            )}
+          </div>
+          <div
+            className="flex shrink-0 flex-col"
+            style={{ height: displayHeight }}
+          >
+            {Array.from({ length: workspace.rowCount }, (_, rowIndex) => (
+              <div
+                key={`row-actions-${rowIndex}`}
+                className="flex items-center"
+                style={{ height: displayHeight / workspace.rowCount }}
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => exportRow(rowIndex)}
+                  disabled={exporting || !mounted}
+                  aria-label={`Export row ${rowIndex + 1} as 3 PNG images`}
+                >
+                  <Download aria-hidden="true" />
+                  Export row {rowIndex + 1}
+                </Button>
+              </div>
+            ))}
+          </div>
         </div>
       </CardContent>
     </Card>

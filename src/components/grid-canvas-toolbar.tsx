@@ -1,40 +1,23 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronsDown,
-  ChevronsUp,
-  Download,
-} from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp } from 'lucide-react'
 import { Button } from './ui/button'
 import type { CanvasLayerMove } from '#/lib/grid-state'
 
 export type CanvasToolbarProps = {
-  selectedCount: number
-  itemCount: number
   activeItemId: string | null
-  exporting: boolean
-  mounted: boolean
+  itemCount: number
   onMoveLayer: (itemId: string, direction: CanvasLayerMove) => void
   onAddRow: () => void
-  onExportRows: () => void
-  onExportCells: () => void
 }
 
 export function CanvasToolbar({
-  selectedCount,
-  itemCount,
   activeItemId,
-  exporting,
-  mounted,
+  itemCount,
   onMoveLayer,
   onAddRow,
-  onExportRows,
-  onExportCells,
 }: CanvasToolbarProps) {
   function move(direction: CanvasLayerMove) {
     if (activeItemId) onMoveLayer(activeItemId, direction)
   }
-  const exportDisabled = exporting || !mounted
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -81,29 +64,8 @@ export function CanvasToolbar({
       >
         <ChevronsUp aria-hidden="true" />
       </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={onExportRows}
-        disabled={exportDisabled}
-      >
-        <Download aria-hidden="true" />
-        Export rows
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={onExportCells}
-        disabled={exportDisabled}
-      >
-        <Download aria-hidden="true" />
-        Export cells
-      </Button>
       <p className="text-xs text-muted-foreground">
-        {selectedCount} selected · {itemCount} image
-        {itemCount === 1 ? '' : 's'}
+        {itemCount} image{itemCount === 1 ? '' : 's'}
       </p>
     </div>
   )

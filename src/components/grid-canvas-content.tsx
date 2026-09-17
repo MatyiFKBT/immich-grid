@@ -18,13 +18,13 @@ export function CanvasContentLayer({
   dropPoint,
   externalDragAssetId,
   transformerRef,
-  registerNode,
   selectItem,
   startItemMove,
+  registerNode,
   onUpdateItem,
   updateTransform,
   removeItem,
-  toggleItem,
+  onResetAspectRatio,
 }: {
   workspace: WorkspaceState
   orderedItems: CanvasItem[]
@@ -47,7 +47,7 @@ export function CanvasContentLayer({
     y: number,
   ) => void
   removeItem: (itemId: string) => void
-  toggleItem: (itemId: string, selected: boolean) => void
+  onResetAspectRatio: (itemId: string) => void
 }) {
   return (
     <Konva.Layer scaleX={displayScale} scaleY={displayScale}>
@@ -57,15 +57,14 @@ export function CanvasContentLayer({
           item={item}
           asset={workspace.assets[item.assetId]}
           thumbnailUrl={thumbnailUrls[item.assetId]}
-          selected={item.selected}
+          registerNode={registerNode}
+          canvasHeight={boardHeight}
           onSelect={selectItem}
           onMoveStart={startItemMove}
           onMoveEnd={(itemId, x, y) => onUpdateItem(itemId, { x, y })}
           onTransformEnd={updateTransform}
+          onResetAspectRatio={onResetAspectRatio}
           onRemove={removeItem}
-          onToggle={toggleItem}
-          registerNode={registerNode}
-          canvasHeight={boardHeight}
         />
       ))}
       {dropPoint && externalDragAssetId && (

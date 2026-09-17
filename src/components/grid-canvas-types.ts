@@ -9,7 +9,6 @@ export type CanvasItemNodeProps = {
   item: CanvasItem
   asset: WorkspaceState['assets'][string] | undefined
   thumbnailUrl: string | undefined
-  selected: boolean
   onSelect: (itemId: string, additive: boolean) => void
   onMoveStart: (itemId: string) => void
   onMoveEnd: (itemId: string, x: number, y: number) => void
@@ -21,8 +20,8 @@ export type CanvasItemNodeProps = {
     x: number,
     y: number,
   ) => void
+  onResetAspectRatio: (itemId: string) => void
   onRemove: (itemId: string) => void
-  onToggle: (itemId: string, selected: boolean) => void
   registerNode: (itemId: string, node: KonvaTypes.Group | null) => void
   canvasHeight: number
 }

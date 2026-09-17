@@ -10,6 +10,9 @@ export const CANVAS_HEIGHT = DEFAULT_ROW_COUNT * CELL_HEIGHT
 export const MIN_ITEM_WIDTH = 80
 export const MIN_ITEM_HEIGHT = 60
 
+// Target size for the longer side when first placing an asset on the canvas.
+export const DEFAULT_ITEM_MAX_SIDE = 480
+
 export type CanvasItem = {
   id: string
   assetId: string
@@ -63,9 +66,18 @@ function nextZIndex(items: CanvasItem[]): number {
   return items.reduce((maximum, item) => Math.max(maximum, item.zIndex), 0) + 1
 }
 
+function clampItemDimensions(
+  item: CanvasItem,
+  rowCount: number,
+): { width: number; height: number } {
+  return {
+    width: clamp(item.width, MIN_ITEM_WIDTH, CANVAS_WIDTH),
+    height: clamp(item.height, MIN_ITEM_HEIGHT, canvasHeight(rowCount)),
+  }
+}
+
 function normalizeItem(item: CanvasItem, rowCount: number): CanvasItem {
-  const width = clamp(item.width, MIN_ITEM_WIDTH, CANVAS_WIDTH)
-  const height = clamp(item.height, MIN_ITEM_HEIGHT, canvasHeight(rowCount))
+  const { width, height } = clampItemDimensions(item, rowCount)
   return {
     ...item,
     x: clamp(item.x, 0, CANVAS_WIDTH - width),
@@ -74,6 +86,16 @@ function normalizeItem(item: CanvasItem, rowCount: number): CanvasItem {
     height,
     rotation: Number.isFinite(item.rotation) ? item.rotation : 0,
   }
+}
+
+// Fit into a DEFAULT_ITEM_MAX_SIDE box, keeping the asset's aspect ratio.
+function initialItemSize(asset: WorkspaceAsset): {
+  width: number
+  height: number
+} {
+  if (!asset.width || !asset.height) return { width: 220, height: 180 }
+  const scale = DEFAULT_ITEM_MAX_SIDE / Math.max(asset.width, asset.height)
+  return { width: asset.width * scale, height: asset.height * scale }
 }
 
 export function createInitialWorkspace(serverUrl = ''): WorkspaceState {
@@ -94,16 +116,15 @@ export function addAssetToCanvas(
   if (hasAsset(state, asset.id)) return { state, placed: false, itemId: null }
 
   const offset = (state.items.length % 6) * 24
-  const width = 220
-  const height = 180
+  const size = initialItemSize(asset)
   const item = normalizeItem(
     {
       id: crypto.randomUUID(),
       assetId: asset.id,
       x: position?.x ?? 40 + offset,
       y: position?.y ?? 40 + offset,
-      width,
-      height,
+      width: size.width,
+      height: size.height,
       rotation: 0,
       zIndex: nextZIndex(state.items),
       selected: false,
@@ -211,4 +232,23 @@ export function toggleItemSelection(
   selected: boolean,
 ): WorkspaceState {
   return updateCanvasItem(state, itemId, { selected })
+}
+
+// Restore the asset's aspect ratio, keeping the item's current width.
+export function resetItemAspectRatio(
+  state: WorkspaceState,
+  itemId: string,
+): WorkspaceState {
+  const item = state.items.find((candidate) => candidate.id === itemId)
+  if (!item) return state
+  const asset = state.assets[item.assetId]
+  if (!asset.width || !asset.height) return state
+  const ratio = asset.height / asset.width
+  let width = item.width
+  let height = width * ratio
+  if (height > canvasHeight(state.rowCount)) {
+    height = canvasHeight(state.rowCount)
+    width = height / ratio
+  }
+  return updateCanvasItem(state, itemId, { width, height })
 }
