@@ -88,7 +88,10 @@ function toImmichError(error: unknown): ImmichApiError {
     }
     return new ImmichApiError(
       error.data.message || `Immich request failed with HTTP ${status}.`,
-      { status, cause: error },
+      {
+        status,
+        cause: error,
+      },
     )
   }
   if (isMalformedResponseError(error)) {
