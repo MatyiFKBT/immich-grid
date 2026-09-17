@@ -11,6 +11,7 @@ export function CanvasItemNode({
   onMoveStart,
   onMoveEnd,
   onTransformEnd,
+  onResetAspectRatio,
   onRemove,
   registerNode,
   canvasHeight: boardHeight,
@@ -41,6 +42,14 @@ export function CanvasItemNode({
       }}
       onTap={(event) => {
         onSelect(item.id, event.evt.shiftKey)
+      }}
+      onDblClick={(event) => {
+        event.cancelBubble = true
+        onResetAspectRatio(item.id)
+      }}
+      onDblTap={(event) => {
+        event.cancelBubble = true
+        onResetAspectRatio(item.id)
       }}
       onDragStart={() => onMoveStart(item.id)}
       onDragEnd={(event) => {

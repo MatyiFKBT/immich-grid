@@ -26,6 +26,7 @@ export type GridCanvasProps = {
   onAddAsset: (assetId: string, position: CanvasPoint) => void
   onUpdateItem: (itemId: string, patch: Partial<CanvasItem>) => void
   onRemoveItem: (itemId: string) => void
+  onResetItem: (itemId: string) => void
   onToggleItem: (itemId: string, selected: boolean) => void
   onBringToFront: (itemId: string) => void
   onMoveLayer: (itemId: string, direction: CanvasLayerMove) => void
@@ -39,6 +40,7 @@ export function GridCanvas({
   externalDragAssetId,
   onAddAsset,
   onUpdateItem,
+  onResetItem,
   onRemoveItem,
   onToggleItem,
   onBringToFront,
@@ -322,6 +324,7 @@ export function GridCanvas({
                   onUpdateItem={onUpdateItem}
                   updateTransform={updateTransform}
                   removeItem={onRemoveItem}
+                  onResetAspectRatio={onResetItem}
                 />
               </Konva.Stage>
             )}

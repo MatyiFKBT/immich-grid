@@ -20,6 +20,7 @@ export type CanvasItemNodeProps = {
     x: number,
     y: number,
   ) => void
+  onResetAspectRatio: (itemId: string) => void
   onRemove: (itemId: string) => void
   registerNode: (itemId: string, node: KonvaTypes.Group | null) => void
   canvasHeight: number

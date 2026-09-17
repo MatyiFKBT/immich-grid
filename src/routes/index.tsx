@@ -24,8 +24,9 @@ import {
   createInitialWorkspace,
   moveCanvasItem,
   removeCanvasItem,
-  toggleItemSelection,
+  resetItemAspectRatio,
   updateCanvasItem,
+  toggleItemSelection,
 } from '../lib/grid-state'
 import type {
   CanvasItem,
@@ -338,6 +339,9 @@ function ImmichGridApp() {
     setWorkspace((current) => updateCanvasItem(current, itemId, patch))
   }
 
+  function resetAspect(itemId: string) {
+    setWorkspace((current) => resetItemAspectRatio(current, itemId))
+  }
   function removeItem(itemId: string) {
     setWorkspace((current) => removeCanvasItem(current, itemId))
   }
@@ -548,6 +552,7 @@ function ImmichGridApp() {
               setExternalDragAssetId(null)
             }}
             onUpdateItem={updateItem}
+            onResetItem={resetAspect}
             onRemoveItem={removeItem}
             onToggleItem={toggleItem}
             onBringToFront={bringItemToFront}
