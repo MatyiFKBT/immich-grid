@@ -6,9 +6,10 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
+const base = process.env.VITE_BASE_PATH ?? '/immich-grid/'
+
 const config = defineConfig({
-  base: '/immich-grid',
-  resolve: { tsconfigPaths: true },
+  base,
   plugins: [
     devtools(),
     tailwindcss(),
