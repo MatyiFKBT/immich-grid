@@ -1,6 +1,5 @@
 import { describeImmichError, fetchAssetBlob } from './immich'
 import type { ImmichConnection } from './immich'
-import { CELL_HEIGHT } from './grid-state'
 import type { WorkspaceState } from './grid-state'
 
 export type DownloadFailure = {
@@ -31,45 +30,6 @@ function triggerDownload(blob: Blob, filename: string): void {
   link.click()
   link.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-export async function downloadRowItems(
-  workspace: WorkspaceState,
-  connection: ImmichConnection,
-  rowIndex: number,
-): Promise<{ completed: number; failed: DownloadFailure[] }> {
-  let completed = 0
-  const failed: DownloadFailure[] = []
-  const rowItems = workspace.items
-    .filter(
-      (item) =>
-        item.y >= rowIndex * CELL_HEIGHT &&
-        item.y < (rowIndex + 1) * CELL_HEIGHT,
-    )
-    .sort((left, right) => left.x - right.x)
-
-  for (let index = 0; index < rowItems.length; index += 1) {
-    const item = rowItems[index]
-    if (!(item.assetId in workspace.assets)) {
-      failed.push({
-        itemId: item.id,
-        message: `Missing metadata for asset ${item.assetId}.`,
-      })
-      continue
-    }
-    const asset = workspace.assets[item.assetId]
-
-    try {
-      const blob = await fetchAssetBlob(connection, item.assetId, 'original')
-      const filename = `row${rowIndex + 1}-${index + 1}-${safeFileName(asset.originalFileName, item.assetId)}`
-      triggerDownload(blob, filename)
-      completed += 1
-    } catch (error) {
-      failed.push({ itemId: item.id, message: describeImmichError(error) })
-    }
-  }
-
-  return { completed, failed }
 }
 
 export async function downloadSelectedItems(

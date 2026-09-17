@@ -1,4 +1,4 @@
-import { Download, LoaderCircle } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react'
 import type KonvaTypes from 'konva'
@@ -30,8 +30,6 @@ export type GridCanvasProps = {
   onBringToFront: (itemId: string) => void
   onMoveLayer: (itemId: string, direction: CanvasLayerMove) => void
   onAddRow: () => void
-  onDownloadRow: (rowIndex: number) => void
-  downloadBusy: boolean
   onCancelExternalDrag: () => void
 }
 
@@ -46,8 +44,6 @@ export function GridCanvas({
   onBringToFront,
   onMoveLayer,
   onAddRow,
-  onDownloadRow,
-  downloadBusy,
   onCancelExternalDrag,
 }: GridCanvasProps) {
   const canvasRef = useRef<HTMLDivElement>(null)
@@ -201,7 +197,7 @@ export function GridCanvas({
     onBringToFront(itemId)
   }
 
-  function runExport(regions: CanvasRegion[]) {
+  async function runExport(regions: CanvasRegion[]) {
     const stage = stageRef.current
     const gridLayer = gridLayerRef.current
     const transformer = transformerRef.current
@@ -209,26 +205,29 @@ export function GridCanvas({
 
     setExporting(true)
     const selectedNodes = transformer.nodes()
-    exportCanvasRegions(
-      stage,
-      regions,
-      displayScale,
-      () => {
-        gridLayer.hide()
-        transformer.nodes([])
-        stage.draw()
-      },
-      () => {
-        gridLayer.show()
-        transformer.nodes(selectedNodes)
-        stage.draw()
-      },
-    )
-    setExporting(false)
+    try {
+      await exportCanvasRegions(
+        stage,
+        regions,
+        displayScale,
+        () => {
+          gridLayer.hide()
+          transformer.nodes([])
+          stage.draw()
+        },
+        () => {
+          gridLayer.show()
+          transformer.nodes(selectedNodes)
+          stage.draw()
+        },
+      )
+    } finally {
+      setExporting(false)
+    }
   }
 
   function exportRow(rowIndex: number) {
-    runExport(buildRowRegion(rowIndex))
+    void runExport(buildRowRegion(rowIndex))
   }
 
   const orderedItems = [...workspace.items].sort(
@@ -236,7 +235,7 @@ export function GridCanvas({
   )
 
   return (
-    <Card className="island-shell border-0 bg-transparent shadow-none">
+    <Card className="island-shell border-0 bg-transparent shadow-none p-2">
       <CardHeader className="gap-3 px-0 pt-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -327,11 +326,15 @@ export function GridCanvas({
               </Konva.Stage>
             )}
           </div>
-          <div className="flex shrink-0 flex-col justify-between gap-2 py-2">
+          <div
+            className="flex shrink-0 flex-col"
+            style={{ height: displayHeight }}
+          >
             {Array.from({ length: workspace.rowCount }, (_, rowIndex) => (
               <div
                 key={`row-actions-${rowIndex}`}
-                className="flex flex-col gap-2"
+                className="flex items-center"
+                style={{ height: displayHeight / workspace.rowCount }}
               >
                 <Button
                   type="button"
@@ -339,24 +342,10 @@ export function GridCanvas({
                   variant="outline"
                   onClick={() => exportRow(rowIndex)}
                   disabled={exporting || !mounted}
-                  aria-label={`Export row ${rowIndex + 1} PNG images`}
+                  aria-label={`Export row ${rowIndex + 1} as 3 PNG images`}
                 >
                   <Download aria-hidden="true" />
                   Export row {rowIndex + 1}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => onDownloadRow(rowIndex)}
-                  disabled={downloadBusy}
-                  aria-label={`Download row ${rowIndex + 1} original images`}
-                >
-                  {downloadBusy ? (
-                    <LoaderCircle aria-hidden="true" className="animate-spin" />
-                  ) : (
-                    <Download aria-hidden="true" />
-                  )}
-                  Download row {rowIndex + 1}
                 </Button>
               </div>
             ))}

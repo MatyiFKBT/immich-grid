@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Download, FileDown, FileUp, Images, ShieldAlert } from 'lucide-react'
+import { FileDown, FileUp, Images, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { AssetBrowser } from '../components/asset-browser'
@@ -39,7 +39,6 @@ import {
   searchImages,
 } from '../lib/immich'
 import type { ImmichAsset, ImmichConnection } from '../lib/immich'
-import { downloadRowItems } from '../lib/download'
 import {
   clearCredentials,
   loadLocalState,
@@ -81,8 +80,6 @@ function ImmichGridApp() {
     null,
   )
   const [thumbnailUrls, setThumbnailUrls] = useState<Record<string, string>>({})
-  const [downloadBusy, setDownloadBusy] = useState(false)
-  const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const thumbnailCache = useRef(new Map<string, string>())
   const thumbnailRequests = useRef(new Set<string>())
@@ -286,6 +283,17 @@ function ImmichGridApp() {
       setConnectionBusy(false)
     }
   }
+  function disconnect() {
+    if (!connection) return
+    resetThumbnailCache()
+    setConnection(null)
+    setCatalog([])
+    setPage(0)
+    setHasMore(false)
+    setAssetError(null)
+    setCredentialDraft({ serverUrl: connection.serverUrl, apiToken: '' })
+    clearCredentials()
+  }
 
   function toWorkspaceAsset(asset: ImmichAsset): WorkspaceAsset {
     return {
@@ -383,6 +391,7 @@ function ImmichGridApp() {
         setPage(0)
         setHasMore(false)
         clearCredentials()
+
         setNotice({
           variant: 'default',
           title: 'Workspace imported',
@@ -416,38 +425,17 @@ function ImmichGridApp() {
       // Keep the form usable while the user is still entering a URL.
     }
   }
-  async function downloadRow(row: number) {
-    if (!connection) {
-      setNotice({
-        variant: 'destructive',
-        title: 'Download requires connection',
-        message: 'Connect with a token to download originals.',
-      })
-      return
-    }
-    setDownloadBusy(true)
-    setDownloadStatus(null)
-    try {
-      const result = await downloadRowItems(workspace, connection, row)
-      const failureSummary = result.failed.length
-        ? ` ${result.failed.length} failed: ${result.failed
-            .map((failure) => `${failure.itemId}: ${failure.message}`)
-            .join('; ')}`
-        : ''
-      setDownloadStatus(
-        `${result.completed} original file${result.completed === 1 ? '' : 's'} downloaded from row ${row + 1}.${failureSummary}`,
-      )
-    } finally {
-      setDownloadBusy(false)
-    }
-  }
   return (
     <main className="page-wrap py-6 sm:py-10">
       <div className="grid gap-6">
         <header className="grid gap-4 sm:flex sm:items-end sm:justify-between">
           <div>
             <p className="island-kicker">Immich workspace</p>
-            <h1 className="display-title mt-2 text-4xl font-bold tracking-tight sm:text-5xl">
+            <h1
+              className={`display-title mt-2 font-bold tracking-tight ${
+                connection ? 'text-2xl sm:text-3xl' : 'text-4xl sm:text-5xl'
+              }`}
+            >
               Immich Grid
             </h1>
             <p className="mt-3 max-w-2xl text-sm text-[var(--sea-ink-soft)] sm:text-base">
@@ -456,8 +444,21 @@ function ImmichGridApp() {
             </p>
           </div>
           {connection && (
-            <Badge variant="outline" className="w-fit">
+            <Badge
+              variant="outline"
+              className="w-fit items-center gap-1.5 py-1 pl-2.5"
+            >
               <Images aria-hidden="true" /> Connected to {connection.serverUrl}
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="size-5 rounded-full text-red-600 hover:bg-red-500/10 hover:text-red-700"
+                onClick={disconnect}
+                aria-label="Disconnect from Immich server"
+              >
+                <X aria-hidden="true" />
+              </Button>
             </Badge>
           )}
         </header>
@@ -469,36 +470,31 @@ function ImmichGridApp() {
             <AlertDescription>{notice.message}</AlertDescription>
           </Alert>
         )}
-        {downloadStatus && (
-          <Alert>
-            <Download aria-hidden="true" />
-            <AlertTitle>Download report</AlertTitle>
-            <AlertDescription>{downloadStatus}</AlertDescription>
-          </Alert>
-        )}
 
-        <Card className="island-shell">
-          <CardHeader>
-            <CardTitle>Connect your library</CardTitle>
-            <CardDescription>
-              Direct browser requests use Immich’s API. CORS must allow this
-              app’s origin.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ConnectionForm
-              serverUrl={credentialDraft.serverUrl || workspace.serverUrl}
-              apiToken={credentialDraft.apiToken}
-              busy={connectionBusy}
-              onConnect={connect}
-              onCredentialsChange={persistCredentialDraft}
-            />
-            <p className="mt-4 text-xs text-muted-foreground">
-              Browser storage is not encrypted. The token is stored locally for
-              reload convenience, but is excluded from JSON exports.
-            </p>
-          </CardContent>
-        </Card>
+        {!connection && (
+          <Card className="island-shell">
+            <CardHeader>
+              <CardTitle>Connect your library</CardTitle>
+              <CardDescription>
+                Direct browser requests use Immich’s API. CORS must allow this
+                app’s origin.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ConnectionForm
+                serverUrl={credentialDraft.serverUrl || workspace.serverUrl}
+                apiToken={credentialDraft.apiToken}
+                busy={connectionBusy}
+                onConnect={connect}
+                onCredentialsChange={persistCredentialDraft}
+              />
+              <p className="mt-4 text-xs text-muted-foreground">
+                Browser storage is not encrypted. The token is stored locally
+                for reload convenience, but is excluded from JSON exports.
+              </p>
+            </CardContent>
+          </Card>
+        )}
 
         <div className="grid gap-6 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.5fr)]">
           {connection ? (
@@ -557,8 +553,6 @@ function ImmichGridApp() {
             onBringToFront={bringItemToFront}
             onMoveLayer={moveItemLayer}
             onAddRow={addRow}
-            onDownloadRow={(row) => void downloadRow(row)}
-            downloadBusy={downloadBusy}
             onCancelExternalDrag={() => setExternalDragAssetId(null)}
           />
         </div>
