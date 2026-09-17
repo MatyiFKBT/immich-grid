@@ -89,8 +89,8 @@ export function AssetBrowser({
         </Button>
       )}
       <p className="text-xs text-muted-foreground">
-        Click Add for keyboard use, or press and drag a thumbnail onto an empty
-        canvas cell.
+        Click Add for keyboard use, or press and drag a thumbnail onto the
+        canvas.
       </p>
     </div>
   )

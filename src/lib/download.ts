@@ -3,8 +3,7 @@ import type { ImmichConnection } from './immich'
 import type { WorkspaceState } from './grid-state'
 
 export type DownloadFailure = {
-  rowId: string
-  column: number
+  itemId: string
   message: string
 }
 
@@ -33,43 +32,34 @@ function triggerDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export async function downloadSelectedRows(
+export async function downloadSelectedItems(
   workspace: WorkspaceState,
   connection: ImmichConnection,
 ): Promise<{ completed: number; failed: DownloadFailure[] }> {
   let completed = 0
   const failed: DownloadFailure[] = []
+  const selectedItems = workspace.items
+    .filter((item) => item.selected)
+    .sort((left, right) => left.zIndex - right.zIndex)
 
-  for (let rowIndex = 0; rowIndex < workspace.rows.length; rowIndex += 1) {
-    const row = workspace.rows[rowIndex]
-    if (!row.selected) continue
+  for (let index = 0; index < selectedItems.length; index += 1) {
+    const item = selectedItems[index]
+    if (!(item.assetId in workspace.assets)) {
+      failed.push({
+        itemId: item.id,
+        message: `Missing metadata for asset ${item.assetId}.`,
+      })
+      continue
+    }
+    const asset = workspace.assets[item.assetId]
 
-    for (let column = 0; column < row.cells.length; column += 1) {
-      const assetId = row.cells[column]
-      if (!assetId) continue
-
-      if (!(assetId in workspace.assets)) {
-        failed.push({
-          rowId: row.id,
-          column,
-          message: `Missing metadata for asset ${assetId}.`,
-        })
-        continue
-      }
-      const asset = workspace.assets[assetId]
-
-      try {
-        const blob = await fetchAssetBlob(connection, assetId, 'original')
-        const filename = `row-${rowIndex + 1}-col-${column + 1}-${safeFileName(asset.originalFileName, assetId)}`
-        triggerDownload(blob, filename)
-        completed += 1
-      } catch (error) {
-        failed.push({
-          rowId: row.id,
-          column,
-          message: describeImmichError(error),
-        })
-      }
+    try {
+      const blob = await fetchAssetBlob(connection, item.assetId, 'original')
+      const filename = `canvas-item-${index + 1}-${safeFileName(asset.originalFileName, item.assetId)}`
+      triggerDownload(blob, filename)
+      completed += 1
+    } catch (error) {
+      failed.push({ itemId: item.id, message: describeImmichError(error) })
     }
   }
 
