@@ -60,13 +60,6 @@
       "lightningcss"
     ]
   },
-  "devEngines": {
-    "packageManager": {
-      "name": "bun",
-      "version": "1.4.2",
-      "onFail": "download"
-    }
-  },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@0.3.2"
   }
