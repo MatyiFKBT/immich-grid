@@ -1,14 +1,11 @@
+import { useSelector } from '@tanstack/react-store'
 import { Download } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent } from 'react'
 import type KonvaTypes from 'konva'
 import * as Konva from 'react-konva'
 import { CANVAS_WIDTH, DISPLAY_SCALE, canvasHeight } from '#/lib/grid-state'
-import type {
-  CanvasItem,
-  CanvasLayerMove,
-  WorkspaceState,
-} from '#/lib/grid-state'
+import { workspaceActions, workspaceStore } from '#/lib/workspace-store'
 import { CanvasGridLayer } from './grid-canvas-grid'
 import { CanvasContentLayer } from './grid-canvas-content'
 import { CanvasToolbar } from './grid-canvas-toolbar'
@@ -20,34 +17,19 @@ import type { CanvasPoint, CanvasRegion } from './grid-canvas-types'
 export type { CanvasPoint }
 
 export type GridCanvasProps = {
-  workspace: WorkspaceState
   thumbnailUrls: Record<string, string>
   externalDragAssetId: string | null
   onAddAsset: (assetId: string, position: CanvasPoint) => void
-  onUpdateItem: (itemId: string, patch: Partial<CanvasItem>) => void
-  onRemoveItem: (itemId: string) => void
-  onResetItem: (itemId: string) => void
-  onToggleItem: (itemId: string, selected: boolean) => void
-  onBringToFront: (itemId: string) => void
-  onMoveLayer: (itemId: string, direction: CanvasLayerMove) => void
-  onAddRow: () => void
   onCancelExternalDrag: () => void
 }
 
 export function GridCanvas({
-  workspace,
   thumbnailUrls,
   externalDragAssetId,
   onAddAsset,
-  onUpdateItem,
-  onResetItem,
-  onRemoveItem,
-  onToggleItem,
-  onBringToFront,
-  onMoveLayer,
-  onAddRow,
   onCancelExternalDrag,
 }: GridCanvasProps) {
+  const workspace = useSelector(workspaceStore)
   const canvasRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<KonvaTypes.Stage>(null)
   const gridLayerRef = useRef<KonvaTypes.Layer>(null)
@@ -103,12 +85,12 @@ export function GridCanvas({
       )
       if (!item) return
       event.preventDefault()
-      onRemoveItem(item.id)
+      workspaceActions.removeItem(item.id)
       setActiveItemId(null)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeItemId, onRemoveItem, workspace.items])
+  }, [activeItemId, workspace.items])
 
   useEffect(() => {
     if (!externalDragAssetId) return
@@ -161,21 +143,13 @@ export function GridCanvas({
 
   function selectItem(itemId: string, additive: boolean) {
     setActiveItemId(itemId)
-    if (!additive) {
-      for (const item of workspace.items) {
-        if (item.selected && item.id !== itemId) onToggleItem(item.id, false)
-      }
-    }
-    const item = workspace.items.find((candidate) => candidate.id === itemId)
-    if (item && !item.selected) onToggleItem(itemId, true)
+    workspaceActions.selectItem(itemId, additive)
   }
 
   function clearSelection(event: KonvaTypes.KonvaEventObject<MouseEvent>) {
     if (event.target !== event.currentTarget) return
     setActiveItemId(null)
-    for (const item of workspace.items) {
-      if (item.selected) onToggleItem(item.id, false)
-    }
+    workspaceActions.clearSelection()
   }
 
   function registerNode(itemId: string, node: KonvaTypes.Group | null) {
@@ -183,20 +157,9 @@ export function GridCanvas({
     else itemRefs.current.delete(itemId)
   }
 
-  function updateTransform(
-    itemId: string,
-    width: number,
-    height: number,
-    rotation: number,
-    x: number,
-    y: number,
-  ) {
-    onUpdateItem(itemId, { width, height, rotation, x, y })
-  }
-
   function startItemMove(itemId: string) {
     selectItem(itemId, false)
-    onBringToFront(itemId)
+    workspaceActions.bringToFront(itemId)
   }
 
   async function runExport(regions: CanvasRegion[]) {
@@ -250,12 +213,7 @@ export function GridCanvas({
           Transformer. The board is {CANVAS_WIDTH} × {boardHeight} logical
           pixels and scales with the window.
         </p>
-        <CanvasToolbar
-          activeItemId={activeItemId}
-          itemCount={workspace.items.length}
-          onMoveLayer={onMoveLayer}
-          onAddRow={onAddRow}
-        />
+        <CanvasToolbar activeItemId={activeItemId} />
       </CardHeader>
       <CardContent className="px-0 pb-0">
         <div className="flex items-start gap-3">
@@ -297,9 +255,7 @@ export function GridCanvas({
                 onTouchStart={(event) => {
                   if (event.target === event.currentTarget) {
                     setActiveItemId(null)
-                    for (const item of workspace.items) {
-                      if (item.selected) onToggleItem(item.id, false)
-                    }
+                    workspaceActions.clearSelection()
                   }
                 }}
               >
@@ -310,7 +266,6 @@ export function GridCanvas({
                   layerRef={gridLayerRef}
                 />
                 <CanvasContentLayer
-                  workspace={workspace}
                   orderedItems={orderedItems}
                   thumbnailUrls={thumbnailUrls}
                   displayScale={displayScale}
@@ -321,10 +276,6 @@ export function GridCanvas({
                   registerNode={registerNode}
                   selectItem={selectItem}
                   startItemMove={startItemMove}
-                  onUpdateItem={onUpdateItem}
-                  updateTransform={updateTransform}
-                  removeItem={onRemoveItem}
-                  onResetAspectRatio={onResetItem}
                 />
               </Konva.Stage>
             )}
