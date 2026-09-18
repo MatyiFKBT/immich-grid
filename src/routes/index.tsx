@@ -4,6 +4,7 @@ import { FileDown, FileUp, Images, ShieldAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { AssetBrowser } from '../components/asset-browser'
+import { CanvasErrorBoundary } from '../components/canvas-error-boundary'
 import { ConnectionForm } from '../components/connection-form'
 import { GridCanvas } from '../components/grid-canvas'
 import type { CanvasPoint } from '../components/grid-canvas'
@@ -330,18 +331,20 @@ function ImmichGridApp() {
             </Card>
           )}
 
-          <GridCanvas
-            thumbnailUrls={thumbnailUrls}
-            externalDragAssetId={externalDragAssetId}
-            onAddAsset={(assetId, position) => {
-              addAssetAtPosition(assetId, {
-                x: position.x - 110,
-                y: position.y - 90,
-              })
-              setExternalDragAssetId(null)
-            }}
-            onCancelExternalDrag={() => setExternalDragAssetId(null)}
-          />
+          <CanvasErrorBoundary>
+            <GridCanvas
+              thumbnailUrls={thumbnailUrls}
+              externalDragAssetId={externalDragAssetId}
+              onAddAsset={(assetId, position) => {
+                addAssetAtPosition(assetId, {
+                  x: position.x - 110,
+                  y: position.y - 90,
+                })
+                setExternalDragAssetId(null)
+              }}
+              onCancelExternalDrag={() => setExternalDragAssetId(null)}
+            />
+          </CanvasErrorBoundary>
         </div>
 
         <Separator />
