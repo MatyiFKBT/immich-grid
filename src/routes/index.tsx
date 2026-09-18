@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useSelector } from '@tanstack/react-store'
 import { FileDown, FileUp, Images, ShieldAlert, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { AssetBrowser } from '../components/asset-browser'
 import { ConnectionForm } from '../components/connection-form'
@@ -20,16 +20,11 @@ import {
 import { Separator } from '../components/ui/separator'
 import { useImmichLibrary } from '../hooks/use-immich-library'
 import { useThumbnailCache } from '../hooks/use-thumbnail-cache'
+import { useWorkspacePersistence } from '../hooks/use-workspace-persistence'
 import type { WorkspaceAsset } from '../lib/grid-state'
 import { workspaceActions, workspaceStore } from '../lib/workspace-store'
 import { describeImmichError, normalizeServerUrl } from '../lib/immich'
 import type { ImmichAsset } from '../lib/immich'
-import {
-  loadLocalState,
-  parseImportedWorkspace,
-  saveWorkspace,
-  serializeWorkspace,
-} from '../lib/persistence'
 
 export const Route = createFileRoute('/')({ component: ImmichGridApp })
 
@@ -59,35 +54,30 @@ function ImmichGridApp() {
     persistCredentialDraft,
   } = useImmichLibrary()
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [hydrated, setHydrated] = useState(false)
   const [externalDragAssetId, setExternalDragAssetId] = useState<string | null>(
     null,
   )
   const importInputRef = useRef<HTMLInputElement>(null)
+  const handleStorageUnavailable = useCallback(() => {
+    setNotice({
+      variant: 'default',
+      title: 'Workspace is memory-only',
+      message:
+        'Browser storage is unavailable or full. Your changes will not survive reload.',
+    })
+  }, [])
   const { thumbnailUrls, resetThumbnailCache } = useThumbnailCache({
     connection,
     catalog,
     workspaceAssets: workspace.assets,
   })
-
-  useEffect(() => {
-    const local = loadLocalState()
-    workspaceActions.replace(local.workspace)
-    if (local.credentials) restoreCredentials(local.credentials)
-    setHydrated(true)
-  }, [restoreCredentials])
-
-  useEffect(() => {
-    if (!hydrated) return
-    if (!saveWorkspace(workspace)) {
-      setNotice({
-        variant: 'default',
-        title: 'Workspace is memory-only',
-        message:
-          'Browser storage is unavailable or full. Your changes will not survive reload.',
-      })
-    }
-  }, [hydrated, workspace])
+  const { exportWorkspace, importWorkspace: importWorkspaceFile } =
+    useWorkspacePersistence({
+      workspace,
+      activeServerUrl: connection?.serverUrl ?? null,
+      onCredentialsRestored: restoreCredentials,
+      onStorageUnavailable: handleStorageUnavailable,
+    })
 
   const catalogById = useMemo(() => {
     const assets = new Map<string, ImmichAsset>()
@@ -196,32 +186,16 @@ function ImmichGridApp() {
     setExternalDragAssetId(asset.id)
   }
 
-  function exportWorkspace() {
-    const blob = new Blob([serializeWorkspace(workspace)], {
-      type: 'application/json',
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'immich-grid.json'
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-
   async function importWorkspace(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     try {
-      const imported = parseImportedWorkspace(await file.text())
-      workspaceActions.replace(imported)
-      const activeServer = connection
-        ? normalizeServerUrl(connection.serverUrl)
-        : null
-      if (activeServer !== imported.serverUrl) {
+      const { serverChanged, serverUrl } = await importWorkspaceFile(file)
+      if (serverChanged) {
         resetThumbnailCache()
         disconnectFromLibrary()
-        setCredentialDraft({ serverUrl: imported.serverUrl, apiToken: '' })
+        setCredentialDraft({ serverUrl, apiToken: '' })
 
         setNotice({
           variant: 'default',
