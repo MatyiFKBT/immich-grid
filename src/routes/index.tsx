@@ -18,27 +18,15 @@ import {
   CardTitle,
 } from '../components/ui/card'
 import { Separator } from '../components/ui/separator'
+import { useImmichLibrary } from '../hooks/use-immich-library'
+import { useThumbnailCache } from '../hooks/use-thumbnail-cache'
+import { useWorkspacePersistence } from '../hooks/use-workspace-persistence'
 import type { WorkspaceAsset } from '../lib/grid-state'
 import { workspaceActions, workspaceStore } from '../lib/workspace-store'
-import {
-  describeImmichError,
-  fetchAssetBlob,
-  normalizeServerUrl,
-  searchImages,
-} from '../lib/immich'
-import type { ImmichAsset, ImmichConnection } from '../lib/immich'
-import {
-  clearCredentials,
-  loadLocalState,
-  parseImportedWorkspace,
-  saveCredentials,
-  saveWorkspace,
-  serializeWorkspace,
-} from '../lib/persistence'
+import { describeImmichError, normalizeServerUrl } from '../lib/immich'
+import type { ImmichAsset } from '../lib/immich'
 
 export const Route = createFileRoute('/')({ component: ImmichGridApp })
-
-const SEARCH_PAGE_SIZE = 100
 
 type Notice = {
   variant: 'default' | 'destructive'
@@ -48,163 +36,54 @@ type Notice = {
 
 function ImmichGridApp() {
   const workspace = useSelector(workspaceStore)
-  const [connection, setConnection] = useState<ImmichConnection | null>(null)
-  const [credentialDraft, setCredentialDraft] = useState({
-    serverUrl: '',
-    apiToken: '',
-  })
-  const [catalog, setCatalog] = useState<ImmichAsset[]>([])
-  const [page, setPage] = useState(0)
-  const [hasMore, setHasMore] = useState(false)
-  const [loadingAssets, setLoadingAssets] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [assetError, setAssetError] = useState<string | null>(null)
-  const [connectionBusy, setConnectionBusy] = useState(false)
+  const {
+    connection,
+    credentialDraft,
+    setCredentialDraft,
+    catalog,
+    page,
+    hasMore,
+    loadingAssets,
+    loadingMore,
+    assetError,
+    connectionBusy,
+    loadPage,
+    restoreCredentials,
+    connect: connectToLibrary,
+    disconnect: disconnectFromLibrary,
+    persistCredentialDraft,
+  } = useImmichLibrary()
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [hydrated, setHydrated] = useState(false)
   const [externalDragAssetId, setExternalDragAssetId] = useState<string | null>(
     null,
   )
-  const [thumbnailUrls, setThumbnailUrls] = useState<Record<string, string>>({})
   const importInputRef = useRef<HTMLInputElement>(null)
-  const thumbnailCache = useRef(new Map<string, string>())
-  const thumbnailRequests = useRef(new Set<string>())
-  function resetThumbnailCache() {
-    for (const url of thumbnailCache.current.values()) URL.revokeObjectURL(url)
-    thumbnailCache.current.clear()
-    thumbnailRequests.current.clear()
-    setThumbnailUrls({})
-  }
-
-  const loadPage = useCallback(
-    async (
-      nextConnection: ImmichConnection,
-      nextPage: number,
-      reset: boolean,
-    ) => {
-      if (reset) setLoadingAssets(true)
-      else setLoadingMore(true)
-      setAssetError(null)
-      try {
-        const result = await searchImages(
-          nextConnection,
-          nextPage,
-          SEARCH_PAGE_SIZE,
-        )
-        setCatalog((current) => {
-          const combined = reset
-            ? result.assets
-            : [...current, ...result.assets]
-          const seen = new Set<string>()
-          return combined.filter((asset) => {
-            if (seen.has(asset.id)) return false
-            seen.add(asset.id)
-            return true
-          })
-        })
-        setPage(nextPage)
-        setHasMore(result.hasMore)
-      } catch (error) {
-        setAssetError(describeImmichError(error))
-        throw error
-      } finally {
-        setLoadingAssets(false)
-        setLoadingMore(false)
-      }
-    },
-    [],
-  )
-  useEffect(() => {
-    const local = loadLocalState()
-    workspaceActions.replace(local.workspace)
-    if (local.credentials) {
-      setCredentialDraft(local.credentials)
-      const restoredConnection = {
-        serverUrl: local.credentials.serverUrl,
-        apiToken: local.credentials.apiToken,
-      }
-      setConnection(restoredConnection)
-      void loadPage(restoredConnection, 1, true).catch(() => undefined)
-    }
-    setHydrated(true)
-  }, [loadPage])
-
-  useEffect(() => {
-    if (!hydrated) return
-    if (!saveWorkspace(workspace)) {
-      setNotice({
-        variant: 'default',
-        title: 'Workspace is memory-only',
-        message:
-          'Browser storage is unavailable or full. Your changes will not survive reload.',
-      })
-    }
-  }, [hydrated, workspace])
+  const handleStorageUnavailable = useCallback(() => {
+    setNotice({
+      variant: 'default',
+      title: 'Workspace is memory-only',
+      message:
+        'Browser storage is unavailable or full. Your changes will not survive reload.',
+    })
+  }, [])
+  const { thumbnailUrls, resetThumbnailCache } = useThumbnailCache({
+    connection,
+    catalog,
+    workspaceAssets: workspace.assets,
+  })
+  const { exportWorkspace, importWorkspace: importWorkspaceFile } =
+    useWorkspacePersistence({
+      workspace,
+      activeServerUrl: connection?.serverUrl ?? null,
+      onCredentialsRestored: restoreCredentials,
+      onStorageUnavailable: handleStorageUnavailable,
+    })
 
   const catalogById = useMemo(() => {
     const assets = new Map<string, ImmichAsset>()
     for (const asset of catalog) assets.set(asset.id, asset)
     return assets
   }, [catalog])
-  const allAssetIds = useMemo(
-    () =>
-      [
-        ...new Set([
-          ...catalog.map((asset) => asset.id),
-          ...Object.keys(workspace.assets),
-        ]),
-      ]
-        .sort()
-        .join(','),
-    [catalog, workspace.assets],
-  )
-
-  useEffect(() => {
-    if (!connection) return
-    const assets = new Map<string, { id: string }>()
-    for (const asset of catalog) assets.set(asset.id, asset)
-    for (const asset of Object.values(workspace.assets))
-      assets.set(asset.id, asset)
-
-    for (const asset of assets.values()) {
-      if (
-        thumbnailCache.current.has(asset.id) ||
-        thumbnailRequests.current.has(asset.id)
-      )
-        continue
-      thumbnailRequests.current.add(asset.id)
-      void fetchAssetBlob(connection, asset.id, 'thumbnail')
-        .then((blob) => {
-          const url = URL.createObjectURL(blob)
-          thumbnailCache.current.set(asset.id, url)
-          setThumbnailUrls((current) => ({ ...current, [asset.id]: url }))
-        })
-        .catch(() => undefined)
-    }
-  }, [allAssetIds, catalog, connection, workspace.assets])
-
-  useEffect(() => {
-    const wanted = new Set(allAssetIds ? allAssetIds.split(',') : [])
-    for (const [assetId, url] of thumbnailCache.current) {
-      if (!wanted.has(assetId)) {
-        URL.revokeObjectURL(url)
-        thumbnailCache.current.delete(assetId)
-        thumbnailRequests.current.delete(assetId)
-        setThumbnailUrls((current) => {
-          const next = { ...current }
-          delete next[assetId]
-          return next
-        })
-      }
-    }
-  }, [allAssetIds])
-
-  useEffect(() => {
-    return () => {
-      for (const url of thumbnailCache.current.values())
-        URL.revokeObjectURL(url)
-    }
-  }, [])
 
   useEffect(() => {
     if (!externalDragAssetId) return
@@ -237,15 +116,11 @@ function ImmichGridApp() {
       return
     }
 
-    const nextConnection = { serverUrl, apiToken }
-    setConnectionBusy(true)
     try {
-      await loadPage(nextConnection, 1, true)
+      const result = await connectToLibrary(serverUrl, apiToken)
       resetThumbnailCache()
-      setConnection(nextConnection)
-      setCredentialDraft(nextConnection)
-      workspaceActions.setServerUrl(serverUrl)
-      if (!saveCredentials(nextConnection)) {
+      workspaceActions.setServerUrl(result.connection.serverUrl)
+      if (!result.credentialsPersisted) {
         setNotice({
           variant: 'default',
           title: 'Connected without credential persistence',
@@ -265,20 +140,12 @@ function ImmichGridApp() {
         title: 'Connection failed',
         message: describeImmichError(error),
       })
-    } finally {
-      setConnectionBusy(false)
     }
   }
   function disconnect() {
     if (!connection) return
     resetThumbnailCache()
-    setConnection(null)
-    setCatalog([])
-    setPage(0)
-    setHasMore(false)
-    setAssetError(null)
-    setCredentialDraft({ serverUrl: connection.serverUrl, apiToken: '' })
-    clearCredentials()
+    disconnectFromLibrary()
   }
 
   function toWorkspaceAsset(asset: ImmichAsset): WorkspaceAsset {
@@ -319,36 +186,16 @@ function ImmichGridApp() {
     setExternalDragAssetId(asset.id)
   }
 
-  function exportWorkspace() {
-    const blob = new Blob([serializeWorkspace(workspace)], {
-      type: 'application/json',
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'immich-grid.json'
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-
   async function importWorkspace(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     try {
-      const imported = parseImportedWorkspace(await file.text())
-      workspaceActions.replace(imported)
-      const activeServer = connection
-        ? normalizeServerUrl(connection.serverUrl)
-        : null
-      if (activeServer !== imported.serverUrl) {
+      const { serverChanged, serverUrl } = await importWorkspaceFile(file)
+      if (serverChanged) {
         resetThumbnailCache()
-        setConnection(null)
-        setCredentialDraft({ serverUrl: imported.serverUrl, apiToken: '' })
-        setCatalog([])
-        setPage(0)
-        setHasMore(false)
-        clearCredentials()
+        disconnectFromLibrary()
+        setCredentialDraft({ serverUrl, apiToken: '' })
 
         setNotice({
           variant: 'default',
@@ -372,17 +219,6 @@ function ImmichGridApp() {
     }
   }
 
-  function persistCredentialDraft(serverUrlInput: string, apiToken: string) {
-    setCredentialDraft({ serverUrl: serverUrlInput, apiToken })
-    try {
-      saveCredentials({
-        serverUrl: normalizeServerUrl(serverUrlInput),
-        apiToken,
-      })
-    } catch {
-      // Keep the form usable while the user is still entering a URL.
-    }
-  }
   return (
     <main className="page-wrap py-6 sm:py-10">
       <div className="grid gap-6">
