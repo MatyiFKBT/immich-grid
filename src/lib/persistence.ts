@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import { normalizeServerUrl } from './immich'
 import {
   CANVAS_WIDTH,
@@ -15,10 +17,24 @@ import type { CanvasItem, WorkspaceAsset, WorkspaceState } from './grid-state'
 export const WORKSPACE_STORAGE_KEY = 'immich-grid:workspace:v1'
 export const CREDENTIALS_STORAGE_KEY = 'immich-grid:credentials:v1'
 
-export type StoredCredentials = {
-  serverUrl: string
-  apiToken: string
-}
+const storedCredentialsSchema = z.object({
+  serverUrl: z.string(),
+  apiToken: z.string(),
+})
+
+export type StoredCredentials = z.infer<typeof storedCredentialsSchema>
+
+const importedWorkspaceSchema = z
+  .object({
+    format: z.literal('immich-grid'),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    serverUrl: z.string(),
+    rowCount: z.unknown().optional(),
+    items: z.unknown().optional(),
+    rows: z.unknown().optional(),
+    assets: z.record(z.string(), z.unknown()),
+  })
+  .passthrough()
 
 type ExportPayload = {
   format: 'immich-grid'
@@ -239,21 +255,18 @@ export function parseImportedWorkspace(json: string): WorkspaceState {
     throw new Error('That file is not valid JSON.')
   }
 
-  if (
-    !isRecord(value) ||
-    value.format !== 'immich-grid' ||
-    typeof value.serverUrl !== 'string' ||
-    !isRecord(value.assets)
-  ) {
+  const parsed = importedWorkspaceSchema.safeParse(value)
+  if (!parsed.success) {
     throw new Error('This export is not a supported Immich Grid workspace.')
   }
 
-  const serverUrl = normalizeServerUrl(value.serverUrl)
-  const assets = validateAssets(value.assets)
-  if (value.version === 3 && Array.isArray(value.items)) {
-    const rowCount = readRowCount(value.rowCount)
+  const imported = parsed.data
+  const serverUrl = normalizeServerUrl(imported.serverUrl)
+  const assets = validateAssets(imported.assets)
+  if (imported.version === 3 && Array.isArray(imported.items)) {
+    const rowCount = readRowCount(imported.rowCount)
     const itemIds = new Set<string>()
-    const items = value.items.map((item) =>
+    const items = imported.items.map((item) =>
       validateItem(item, itemIds, rowCount),
     )
     return {
@@ -264,10 +277,10 @@ export function parseImportedWorkspace(json: string): WorkspaceState {
       assets: referencedAssets(items, assets),
     }
   }
-  if (value.version === 2 && Array.isArray(value.items)) {
+  if (imported.version === 2 && Array.isArray(imported.items)) {
     const rowCount = DEFAULT_ROW_COUNT
     const itemIds = new Set<string>()
-    const items = value.items.map((item) =>
+    const items = imported.items.map((item) =>
       validateItem(item, itemIds, rowCount),
     )
     return {
@@ -278,9 +291,9 @@ export function parseImportedWorkspace(json: string): WorkspaceState {
       assets: referencedAssets(items, assets),
     }
   }
-  if (value.version === 1 && Array.isArray(value.rows)) {
+  if (imported.version === 1 && Array.isArray(imported.rows)) {
     const rowCount = DEFAULT_ROW_COUNT
-    const items = migrateLegacyRows(value.rows, assets, rowCount)
+    const items = migrateLegacyRows(imported.rows, assets, rowCount)
     return {
       version: 3,
       serverUrl,
@@ -320,15 +333,12 @@ export function loadLocalState(): {
 
   const storedCredentials = readJson(CREDENTIALS_STORAGE_KEY)
   let credentials: StoredCredentials | null = null
-  if (
-    isRecord(storedCredentials) &&
-    typeof storedCredentials.serverUrl === 'string' &&
-    typeof storedCredentials.apiToken === 'string'
-  ) {
+  const parsedCredentials = storedCredentialsSchema.safeParse(storedCredentials)
+  if (parsedCredentials.success) {
     try {
       credentials = {
-        serverUrl: normalizeServerUrl(storedCredentials.serverUrl),
-        apiToken: storedCredentials.apiToken,
+        serverUrl: normalizeServerUrl(parsedCredentials.data.serverUrl),
+        apiToken: parsedCredentials.data.apiToken,
       }
     } catch {
       credentials = null
@@ -355,12 +365,14 @@ export function saveWorkspace(state: WorkspaceState): boolean {
 export function saveCredentials(credentials: StoredCredentials): boolean {
   const store = storage()
   if (!store) return false
+  const parsedCredentials = storedCredentialsSchema.safeParse(credentials)
+  if (!parsedCredentials.success) return false
   try {
     store.setItem(
       CREDENTIALS_STORAGE_KEY,
       JSON.stringify({
-        serverUrl: normalizeServerUrl(credentials.serverUrl),
-        apiToken: credentials.apiToken,
+        serverUrl: normalizeServerUrl(parsedCredentials.data.serverUrl),
+        apiToken: parsedCredentials.data.apiToken,
       }),
     )
     return true

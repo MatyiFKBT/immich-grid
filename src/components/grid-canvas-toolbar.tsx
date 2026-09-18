@@ -1,27 +1,27 @@
+import { useSelector } from '@tanstack/react-store'
 import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp } from 'lucide-react'
 import { Button } from './ui/button'
 import type { CanvasLayerMove } from '#/lib/grid-state'
+import { workspaceActions, workspaceStore } from '#/lib/workspace-store'
 
 export type CanvasToolbarProps = {
   activeItemId: string | null
-  itemCount: number
-  onMoveLayer: (itemId: string, direction: CanvasLayerMove) => void
-  onAddRow: () => void
 }
 
-export function CanvasToolbar({
-  activeItemId,
-  itemCount,
-  onMoveLayer,
-  onAddRow,
-}: CanvasToolbarProps) {
-  function move(direction: CanvasLayerMove) {
-    if (activeItemId) onMoveLayer(activeItemId, direction)
-  }
+export function CanvasToolbar({ activeItemId }: CanvasToolbarProps) {
+  const itemCount = useSelector(workspaceStore, (state) => state.items.length)
 
+  function move(direction: CanvasLayerMove) {
+    if (activeItemId) workspaceActions.moveLayer(activeItemId, direction)
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" size="sm" variant="outline" onClick={onAddRow}>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => workspaceActions.addRow()}
+      >
         Add row at top
       </Button>
       <Button

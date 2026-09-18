@@ -1,16 +1,17 @@
+import { useSelector } from '@tanstack/react-store'
 import * as Konva from 'react-konva'
 import { CANVAS_WIDTH, MIN_ITEM_HEIGHT, MIN_ITEM_WIDTH } from '#/lib/grid-state'
+import { workspaceActions, workspaceStore } from '#/lib/workspace-store'
 import { CanvasItemNode } from './grid-canvas-item'
 import type { CanvasPoint } from './grid-canvas-types'
 import type KonvaTypes from 'konva'
-import type { CanvasItem, WorkspaceState } from '#/lib/grid-state'
+import type { CanvasItem } from '#/lib/grid-state'
 
 const DROP_PREVIEW_WIDTH = 220
 const DROP_PREVIEW_HEIGHT = 180
 const EMPTY_TEXT_FONT = 34
 
 export function CanvasContentLayer({
-  workspace,
   orderedItems,
   thumbnailUrls,
   displayScale,
@@ -18,15 +19,10 @@ export function CanvasContentLayer({
   dropPoint,
   externalDragAssetId,
   transformerRef,
+  registerNode,
   selectItem,
   startItemMove,
-  registerNode,
-  onUpdateItem,
-  updateTransform,
-  removeItem,
-  onResetAspectRatio,
 }: {
-  workspace: WorkspaceState
   orderedItems: CanvasItem[]
   thumbnailUrls: Record<string, string>
   displayScale: number
@@ -37,34 +33,37 @@ export function CanvasContentLayer({
   registerNode: (itemId: string, node: KonvaTypes.Group | null) => void
   selectItem: (itemId: string, additive: boolean) => void
   startItemMove: (itemId: string) => void
-  onUpdateItem: (itemId: string, patch: Partial<CanvasItem>) => void
-  updateTransform: (
+}) {
+  const assets = useSelector(workspaceStore, (state) => state.assets)
+
+  function updateTransform(
     itemId: string,
     width: number,
     height: number,
     rotation: number,
     x: number,
     y: number,
-  ) => void
-  removeItem: (itemId: string) => void
-  onResetAspectRatio: (itemId: string) => void
-}) {
+  ) {
+    workspaceActions.updateItem(itemId, { width, height, rotation, x, y })
+  }
   return (
     <Konva.Layer scaleX={displayScale} scaleY={displayScale}>
       {orderedItems.map((item) => (
         <CanvasItemNode
           key={item.id}
           item={item}
-          asset={workspace.assets[item.assetId]}
+          asset={assets[item.assetId]}
           thumbnailUrl={thumbnailUrls[item.assetId]}
           registerNode={registerNode}
           canvasHeight={boardHeight}
           onSelect={selectItem}
           onMoveStart={startItemMove}
-          onMoveEnd={(itemId, x, y) => onUpdateItem(itemId, { x, y })}
+          onMoveEnd={(itemId, x, y) =>
+            workspaceActions.updateItem(itemId, { x, y })
+          }
           onTransformEnd={updateTransform}
-          onResetAspectRatio={onResetAspectRatio}
-          onRemove={removeItem}
+          onResetAspectRatio={(itemId) => workspaceActions.resetItem(itemId)}
+          onRemove={(itemId) => workspaceActions.removeItem(itemId)}
         />
       ))}
       {dropPoint && externalDragAssetId && (
@@ -81,7 +80,7 @@ export function CanvasContentLayer({
           listening={false}
         />
       )}
-      {!workspace.items.length && !externalDragAssetId && (
+      {!orderedItems.length && !externalDragAssetId && (
         <Konva.Text
           x={0}
           y={boardHeight / 2 - 30}
