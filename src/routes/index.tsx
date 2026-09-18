@@ -19,13 +19,10 @@ import {
 } from '../components/ui/card'
 import { Separator } from '../components/ui/separator'
 import { useImmichLibrary } from '../hooks/use-immich-library'
+import { useThumbnailCache } from '../hooks/use-thumbnail-cache'
 import type { WorkspaceAsset } from '../lib/grid-state'
 import { workspaceActions, workspaceStore } from '../lib/workspace-store'
-import {
-  describeImmichError,
-  fetchAssetBlob,
-  normalizeServerUrl,
-} from '../lib/immich'
+import { describeImmichError, normalizeServerUrl } from '../lib/immich'
 import type { ImmichAsset } from '../lib/immich'
 import {
   loadLocalState,
@@ -66,17 +63,12 @@ function ImmichGridApp() {
   const [externalDragAssetId, setExternalDragAssetId] = useState<string | null>(
     null,
   )
-  const [thumbnailUrls, setThumbnailUrls] = useState<Record<string, string>>({})
   const importInputRef = useRef<HTMLInputElement>(null)
-  const thumbnailCache = useRef(new Map<string, string>())
-  const thumbnailRequests = useRef(new Set<string>())
-
-  function resetThumbnailCache() {
-    for (const url of thumbnailCache.current.values()) URL.revokeObjectURL(url)
-    thumbnailCache.current.clear()
-    thumbnailRequests.current.clear()
-    setThumbnailUrls({})
-  }
+  const { thumbnailUrls, resetThumbnailCache } = useThumbnailCache({
+    connection,
+    catalog,
+    workspaceAssets: workspace.assets,
+  })
 
   useEffect(() => {
     const local = loadLocalState()
@@ -102,65 +94,6 @@ function ImmichGridApp() {
     for (const asset of catalog) assets.set(asset.id, asset)
     return assets
   }, [catalog])
-  const allAssetIds = useMemo(
-    () =>
-      [
-        ...new Set([
-          ...catalog.map((asset) => asset.id),
-          ...Object.keys(workspace.assets),
-        ]),
-      ]
-        .sort()
-        .join(','),
-    [catalog, workspace.assets],
-  )
-
-  useEffect(() => {
-    if (!connection) return
-    const assets = new Map<string, { id: string }>()
-    for (const asset of catalog) assets.set(asset.id, asset)
-    for (const asset of Object.values(workspace.assets))
-      assets.set(asset.id, asset)
-
-    for (const asset of assets.values()) {
-      if (
-        thumbnailCache.current.has(asset.id) ||
-        thumbnailRequests.current.has(asset.id)
-      )
-        continue
-      thumbnailRequests.current.add(asset.id)
-      void fetchAssetBlob(connection, asset.id, 'thumbnail')
-        .then((blob) => {
-          const url = URL.createObjectURL(blob)
-          thumbnailCache.current.set(asset.id, url)
-          setThumbnailUrls((current) => ({ ...current, [asset.id]: url }))
-        })
-        .catch(() => undefined)
-    }
-  }, [allAssetIds, catalog, connection, workspace.assets])
-
-  useEffect(() => {
-    const wanted = new Set(allAssetIds ? allAssetIds.split(',') : [])
-    for (const [assetId, url] of thumbnailCache.current) {
-      if (!wanted.has(assetId)) {
-        URL.revokeObjectURL(url)
-        thumbnailCache.current.delete(assetId)
-        thumbnailRequests.current.delete(assetId)
-        setThumbnailUrls((current) => {
-          const next = { ...current }
-          delete next[assetId]
-          return next
-        })
-      }
-    }
-  }, [allAssetIds])
-
-  useEffect(() => {
-    return () => {
-      for (const url of thumbnailCache.current.values())
-        URL.revokeObjectURL(url)
-    }
-  }, [])
 
   useEffect(() => {
     if (!externalDragAssetId) return
