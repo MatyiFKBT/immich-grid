@@ -8,6 +8,7 @@ concurrency:
   group: preview-${{ github.ref }}
   cancel-in-progress: false
 permissions:
+  contents: read
   issues: write
   pull-requests: write
 
