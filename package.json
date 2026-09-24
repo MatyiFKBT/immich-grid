@@ -30,7 +30,7 @@
     "@tanstack/store": "latest",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.3.0",
-    "konva": "10.5.0",
+    "konva": "10.6.0",
     "lucide-react": "^1.0.0",
     "radix-ui": "^1.6.7",
     "react": "^19.2.0",
