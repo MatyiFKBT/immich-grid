@@ -47,7 +47,7 @@
     "@tailwindcss/typography": "0.5.20",
     "@tanstack/devtools-event-client": "latest",
     "@tanstack/devtools-vite": "latest",
-    "@tanstack/router-cli": "1.167.46",
+    "@tanstack/router-cli": "1.168.1",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
